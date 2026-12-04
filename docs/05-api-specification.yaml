@@ -1,0 +1,1422 @@
+openapi: 3.1.0
+info:
+  title: Railway Ticket Booking API
+  version: 0.1.0
+  summary: MVP contract for search, booking, payment and administration
+  description: |
+    Design contract for the Railway Ticket Booking System MVP.
+
+    This file is the reviewed design baseline. OpenAPI authoring is open under Q3; ADR-0008
+    (generation from Zod) is withdrawn. If generation from request schemas is adopted it must
+    produce an equivalent contract, and this file is superseded once the API exists.
+
+    Conventions (see docs/05-api-guide.md):
+    - JSON, camelCase fields, UUID identifiers, ISO-8601 timestamps in UTC.
+    - Money is integer minor units plus an ISO-4217 currency code.
+    - Error responses always use the documented envelope with a request id.
+    - List endpoints use forward-only cursor pagination.
+    - Unsafe requests authenticated by cookie require the CSRF header.
+  contact:
+    name: Railway Booking Team
+  license:
+    name: Proprietary
+
+servers:
+  - url: https://api.example.com
+    description: Production (placeholder; Q10)
+  - url: http://localhost:4000
+    description: Local development
+
+tags:
+  - name: Auth
+    description: BetterAuth-backed session endpoints. Library-owned payloads.
+  - name: Users
+    description: Current user identity.
+  - name: Catalog
+    description: Public reference data.
+  - name: Trips
+    description: Journey search, trip detail and seat availability.
+  - name: Bookings
+    description: Seat holds, booking status and passenger data.
+  - name: Payments
+    description: SSLCOMMERZ initiation, status and notification.
+  - name: Admin
+    description: Operator-only catalog and inventory management. Every operation requires the `admin` role.
+  - name: Ops
+    description: Liveness and readiness.
+
+security:
+  - sessionCookie: []
+
+paths:
+  # ---------------------------------------------------------------------------
+  # Auth (BetterAuth-owned contracts; documented minimally)
+  # ---------------------------------------------------------------------------
+  /api/v1/auth/sign-up/email:
+    post:
+      tags: [Auth]
+      summary: Register with email and password
+      description: |
+        BetterAuth endpoint. Creates an account with the `passenger` role and starts a session.
+        Payload and error shape are owned by BetterAuth; a normalization layer maps them to the
+        documented envelope where possible. Email verification policy is Q6.
+      operationId: authSignUpEmail
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AuthRegisterRequest" }
+      responses:
+        "201":
+          description: Account created and session started.
+          headers:
+            Set-Cookie:
+              description: Session cookie (HttpOnly, Secure, SameSite=Lax).
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthSession" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /api/v1/auth/sign-in/email:
+    post:
+      tags: [Auth]
+      summary: Sign in with email and password
+      description: BetterAuth endpoint. Returns a session cookie. Failures do not reveal whether the email exists.
+      operationId: authSignInEmail
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AuthLoginRequest" }
+      responses:
+        "200":
+          description: Session established.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthSession" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /api/v1/auth/sign-in/social:
+    get:
+      tags: [Auth]
+      summary: Start Google sign-in
+      description: |
+        BetterAuth endpoint. Redirects the browser to the provider. `callbackURL` must match an
+        allow-listed web origin.
+      operationId: authSignInSocial
+      security: []
+      parameters:
+        - name: provider
+          in: query
+          required: true
+          schema: { type: string, enum: [google] }
+        - name: callbackURL
+          in: query
+          required: true
+          schema: { type: string, format: uri, maxLength: 2048 }
+      responses:
+        "302":
+          description: Redirect to the provider.
+          headers:
+            Location: { schema: { type: string, format: uri } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /api/v1/auth/callback/google:
+    get:
+      tags: [Auth]
+      summary: Google OAuth callback
+      description: Provider-facing. Sets the session cookie and redirects to the web app. Not called by our clients.
+      operationId: authCallbackGoogle
+      security: []
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema: { type: string, maxLength: 2048 }
+        - name: state
+          in: query
+          required: true
+          schema: { type: string, maxLength: 512 }
+      responses:
+        "302":
+          description: Redirect to the web app.
+          headers:
+            Location: { schema: { type: string, format: uri } }
+            Set-Cookie: { schema: { type: string } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/v1/auth/sign-out:
+    post:
+      tags: [Auth]
+      summary: End the current session
+      operationId: authSignOut
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204": { description: Session ended and cookie cleared. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  # ---------------------------------------------------------------------------
+  # Users
+  # ---------------------------------------------------------------------------
+  /api/v1/me:
+    get:
+      tags: [Users]
+      summary: Current identity and roles
+      operationId: getMe
+      responses:
+        "200":
+          description: Authenticated identity.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthUser" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  # ---------------------------------------------------------------------------
+  # Catalog (public reads)
+  # ---------------------------------------------------------------------------
+  /api/v1/stations:
+    get:
+      tags: [Catalog]
+      summary: List or search stations
+      description: Ordered by name. Only active stations are returned unless `active=false` is requested.
+      operationId: listStations
+      security: []
+      parameters:
+        - name: q
+          in: query
+          description: Case-insensitive match on code or name.
+          schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: active
+          in: query
+          schema: { type: boolean, default: true }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of stations.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StationList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /api/v1/travel-classes:
+    get:
+      tags: [Catalog]
+      summary: List travel classes
+      description: Small, bounded reference list. Not paginated by design.
+      operationId: listTravelClasses
+      security: []
+      responses:
+        "200":
+          description: All active travel classes.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TravelClassList" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  # ---------------------------------------------------------------------------
+  # Trips
+  # ---------------------------------------------------------------------------
+  /api/v1/trips:
+    get:
+      tags: [Trips]
+      summary: Search trips between two stations on a date
+      description: |
+        Returns sellable runs whose route contains both stations in travel order.
+        `from` and `to` are station codes. Availability is journey-scoped and includes
+        unexpired holds.
+      operationId: searchTrips
+      security: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 10 }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 10 }
+        - name: date
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: class
+          in: query
+          description: Travel class code filter.
+          schema: { type: string, maxLength: 20 }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Matching trips ordered by departure time.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /api/v1/trips/{tripId}:
+    get:
+      tags: [Trips]
+      summary: Trip detail for a journey
+      description: Stops, classes and fares for the requested origin/destination pair.
+      operationId: getTrip
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 10 }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 10 }
+      responses:
+        "200":
+          description: Trip detail.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /api/v1/trips/{tripId}/seat-map:
+    get:
+      tags: [Trips]
+      summary: Seat-level availability for a journey and class
+      description: |
+        Availability is per seat and per journey. A seat shown unavailable here may be available
+        for a different origin/destination pair on the same trip.
+      operationId: getTripSeatMap
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 10 }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 10 }
+        - name: travelClassId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Coaches and seats with availability.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SeatMap" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  # ---------------------------------------------------------------------------
+  # Bookings
+  # ---------------------------------------------------------------------------
+  /api/v1/bookings:
+    post:
+      tags: [Bookings]
+      summary: Create a booking and hold seats
+      description: |
+        Creates a `pendingPayment` booking and atomically holds the requested seats.
+        All-or-nothing: if any seat conflicts, nothing is committed (409 SEAT_UNAVAILABLE).
+
+        `seats` is optional. When omitted the server assigns seats (D5); the response always
+        contains the assignment. Total is computed server-side; client amounts are ignored.
+      operationId: createBooking
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateBookingRequest" }
+      responses:
+        "201":
+          description: Booking created and seats held.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Booking" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+    get:
+      tags: [Bookings]
+      summary: List my bookings
+      description: Newest first. Only the caller's bookings are returned.
+      operationId: listMyBookings
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/BookingStatus" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of bookings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookingList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /api/v1/bookings/{bookingId}:
+    get:
+      tags: [Bookings]
+      summary: Get one of my bookings
+      description: Another user's booking is reported as 404 to avoid disclosing existence.
+      operationId: getBooking
+      parameters:
+        - $ref: "#/components/parameters/BookingId"
+      responses:
+        "200":
+          description: Booking with passengers, seats and latest payment.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Booking" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  # ---------------------------------------------------------------------------
+  # Payments
+  # ---------------------------------------------------------------------------
+  /api/v1/bookings/{bookingId}/payments:
+    post:
+      tags: [Payments]
+      summary: Start a payment for my booking
+      description: |
+        Creates a gateway session for a `pendingPayment` booking and returns the redirect URL.
+        The amount is the server-computed booking total. No request body: return URLs are
+        server-configured and allow-listed (Q5).
+
+        Requires `Idempotency-Key`: a retried request with the same key returns the same payment
+        instead of opening a second gateway session.
+      operationId: createPayment
+      parameters:
+        - $ref: "#/components/parameters/BookingId"
+        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "201":
+          description: Payment session created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Payment" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402": { $ref: "#/components/responses/PaymentFailed" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/payments/{paymentId}:
+    get:
+      tags: [Payments]
+      summary: Get payment status
+      description: Used by the web app to poll after returning from the gateway. Verification is always server-side.
+      operationId: getPayment
+      parameters:
+        - $ref: "#/components/parameters/PaymentId"
+      responses:
+        "200":
+          description: Current payment state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Payment" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /api/v1/payments/ipn:
+    post:
+      tags: [Payments]
+      summary: Gateway server-to-server notification
+      description: |
+        SSLCOMMERZ IPN. Not a client endpoint and not cookie-authenticated: the request is
+        validated by the payment adapter, then the transaction is verified with the gateway.
+
+        Idempotent by gateway transaction id. Respond 2xx once processed (including duplicates)
+        so the gateway stops retrying. Return 5xx only for transient failures, so the gateway
+        retries. The raw body is never trusted and never logged in full.
+      operationId: paymentIpn
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: "#/components/schemas/PaymentNotification" }
+      responses:
+        "200":
+          description: Notification accepted or already processed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IpnResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  # ---------------------------------------------------------------------------
+  # Admin
+  # ---------------------------------------------------------------------------
+  /api/v1/admin/stations:
+    post:
+      tags: [Admin]
+      summary: Create a station
+      description: Requires the `admin` role.
+      operationId: adminCreateStation
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StationCreate" }
+      responses:
+        "201":
+          description: Station created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Station" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /api/v1/admin/stations/{stationId}:
+    patch:
+      tags: [Admin]
+      summary: Update a station
+      operationId: adminUpdateStation
+      parameters:
+        - $ref: "#/components/parameters/StationId"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StationUpdate" }
+      responses:
+        "200":
+          description: Updated station.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Station" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /api/v1/admin/trains:
+    post:
+      tags: [Admin]
+      summary: Create a train
+      operationId: adminCreateTrain
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrainCreate" }
+      responses:
+        "201":
+          description: Train created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Train" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /api/v1/admin/trains/{trainId}:
+    patch:
+      tags: [Admin]
+      summary: Update a train
+      operationId: adminUpdateTrain
+      parameters:
+        - $ref: "#/components/parameters/TrainId"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrainUpdate" }
+      responses:
+        "200":
+          description: Updated train.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Train" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /api/v1/admin/trains/{trainId}/route:
+    put:
+      tags: [Admin]
+      summary: Replace a train's active route
+      description: |
+        Replaces the template route. Already published runs keep their stop snapshot and are
+        unaffected. Rejected if the stop list is not a valid ordered route.
+      operationId: adminUpsertRoute
+      parameters:
+        - $ref: "#/components/parameters/TrainId"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RouteUpsert" }
+      responses:
+        "200":
+          description: Active route for the train.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Route" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /api/v1/admin/travel-classes:
+    post:
+      tags: [Admin]
+      summary: Create a travel class
+      operationId: adminCreateTravelClass
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TravelClassCreate" }
+      responses:
+        "201":
+          description: Travel class created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TravelClass" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /api/v1/admin/train-runs:
+    post:
+      tags: [Admin]
+      summary: Publish a train run with inventory
+      description: |
+        Creates a dated run, snapshots the train's route, and creates coaches and seats.
+        The run starts as `scheduled`. Requires `salesCloseAt` only if a cutoff is configured (D3).
+      operationId: adminCreateTrainRun
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrainRunCreate" }
+      responses:
+        "201":
+          description: Published run.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrainRunAdmin" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+    get:
+      tags: [Admin]
+      summary: List train runs
+      description: Newest service date first, then departure time.
+      operationId: adminListTrainRuns
+      parameters:
+        - name: serviceDate
+          in: query
+          schema: { type: string, format: date }
+        - name: trainId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/TrainRunStatus" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of runs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrainRunAdminList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  # ---------------------------------------------------------------------------
+  # Ops
+  # ---------------------------------------------------------------------------
+  /health/live:
+    get:
+      tags: [Ops]
+      summary: Liveness probe
+      operationId: healthLive
+      security: []
+      responses:
+        "200":
+          description: Process is running.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthStatus" }
+
+  /health/ready:
+    get:
+      tags: [Ops]
+      summary: Readiness probe
+      description: Includes a database connectivity check.
+      operationId: healthReady
+      security: []
+      responses:
+        "200":
+          description: Ready to serve traffic.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthStatus" }
+        "503":
+          description: Dependency unavailable.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthStatus" }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: better-auth.session_token
+      description: |
+        BetterAuth session cookie. HttpOnly, Secure, SameSite=Lax on one registrable domain.
+        Unsafe methods also require the X-CSRF-Token header (double-submit).
+
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque forward cursor from `nextCursor`.
+      schema: { type: string, minLength: 1, maxLength: 512 }
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: Double-submit CSRF token matching the CSRF cookie.
+      schema: { type: string, minLength: 16, maxLength: 256 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Client-generated key (UUID recommended). Scoped to user + method + path, retained for
+        24 hours. Replay with the same key and body returns the original response; a different
+        body under the same key is rejected with 409 CONFLICT.
+      schema: { type: string, minLength: 16, maxLength: 128 }
+    TripId:
+      name: tripId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    BookingId:
+      name: bookingId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    PaymentId:
+      name: paymentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    StationId:
+      name: stationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TrainId:
+      name: trainId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    BadRequest:
+      description: Request failed validation.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example:
+            error:
+              code: VALIDATION_FAILED
+              message: Request validation failed
+              details:
+                - path: passengers[0].fullName
+                  message: Required
+              requestId: 01J0REQ0000000000000000000
+    Unauthorized:
+      description: Missing or invalid session.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: Authenticated but not allowed.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Resource does not exist or is not visible to the caller.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: |
+        Request conflicts with current state, a duplicate value, a seat that is already reserved
+        for an overlapping journey (`SEAT_UNAVAILABLE`), or idempotency-key reuse.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    PaymentFailed:
+      description: The gateway declined or verification failed definitively.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: Too many requests.
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema: { type: integer, minimum: 0 }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Internal:
+      description: Unexpected server error. Details are logged, not returned.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unavailable:
+      description: A dependency (database or gateway) is unavailable. Safe to retry later.
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 0 }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    # --- Generic -------------------------------------------------------------
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId]
+          properties:
+            code:
+              type: string
+              enum:
+                - VALIDATION_FAILED
+                - UNAUTHENTICATED
+                - FORBIDDEN
+                - NOT_FOUND
+                - CONFLICT
+                - SEAT_UNAVAILABLE
+                - PAYMENT_FAILED
+                - RATE_LIMITED
+                - INTERNAL
+            message: { type: string, maxLength: 500 }
+            details:
+              type: array
+              items: { $ref: "#/components/schemas/ErrorDetail" }
+            requestId: { type: string, maxLength: 64 }
+
+    ErrorDetail:
+      type: object
+      required: [path, message]
+      properties:
+        path: { type: string, maxLength: 300 }
+        message: { type: string, maxLength: 500 }
+
+    Money:
+      type: object
+      required: [amountMinor, currency]
+      properties:
+        amountMinor: { type: integer, format: int64, minimum: 0 }
+        currency: { type: string, pattern: "^[A-Z]{3}$", example: BDT }
+
+    HealthStatus:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok, degraded, unavailable] }
+
+    # --- Identity ------------------------------------------------------------
+    AuthUser:
+      type: object
+      required: [id, email, roles]
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+        name: { type: [string, "null"] }
+        roles:
+          type: array
+          items: { type: string, enum: [passenger, admin] }
+
+    AuthSession:
+      type: object
+      required: [user]
+      properties:
+        user: { $ref: "#/components/schemas/AuthUser" }
+
+    AuthRegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          description: Minimum length is provisional pending Q6.
+        name: { type: string, maxLength: 100 }
+
+    AuthLoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, maxLength: 128 }
+
+    # --- Catalog -------------------------------------------------------------
+    StationRef:
+      type: object
+      required: [id, code, name]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, maxLength: 10 }
+        name: { type: string, maxLength: 200 }
+
+    Station:
+      allOf:
+        - $ref: "#/components/schemas/StationRef"
+        - type: object
+          required: [active]
+          properties:
+            active: { type: boolean }
+
+    StationList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Station" }
+        nextCursor: { type: [string, "null"] }
+
+    StationCreate:
+      type: object
+      additionalProperties: false
+      required: [code, name]
+      properties:
+        code: { type: string, minLength: 2, maxLength: 10, pattern: "^[A-Z0-9]+$" }
+        name: { type: string, minLength: 1, maxLength: 200 }
+
+    StationUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        active: { type: boolean }
+
+    TravelClass:
+      type: object
+      required: [id, code, name]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, maxLength: 20 }
+        name: { type: string, maxLength: 100 }
+
+    TravelClassList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/TravelClass" }
+
+    TravelClassCreate:
+      type: object
+      additionalProperties: false
+      required: [code, name]
+      properties:
+        code: { type: string, minLength: 2, maxLength: 20, pattern: "^[A-Z0-9_-]+$" }
+        name: { type: string, minLength: 1, maxLength: 100 }
+
+    Train:
+      type: object
+      required: [id, number, name, active]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: string, maxLength: 20 }
+        name: { type: string, maxLength: 200 }
+        active: { type: boolean }
+
+    TrainCreate:
+      type: object
+      additionalProperties: false
+      required: [number, name]
+      properties:
+        number: { type: string, minLength: 1, maxLength: 20 }
+        name: { type: string, minLength: 1, maxLength: 200 }
+
+    TrainUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        active: { type: boolean }
+
+    RouteStop:
+      type: object
+      required: [seq, station, departureOffsetMin]
+      properties:
+        seq: { type: integer, minimum: 0 }
+        station: { $ref: "#/components/schemas/StationRef" }
+        arrivalOffsetMin: { type: [integer, "null"], minimum: 0 }
+        departureOffsetMin: { type: integer, minimum: 0 }
+        distanceKm: { type: [number, "null"], minimum: 0 }
+
+    RouteStopInput:
+      type: object
+      additionalProperties: false
+      required: [stationCode, departureOffsetMin]
+      properties:
+        stationCode: { type: string, minLength: 2, maxLength: 10 }
+        arrivalOffsetMin: { type: [integer, "null"], minimum: 0 }
+        departureOffsetMin: { type: integer, minimum: 0 }
+        distanceKm: { type: [number, "null"], minimum: 0 }
+
+    RouteUpsert:
+      type: object
+      additionalProperties: false
+      required: [stops]
+      properties:
+        stops:
+          type: array
+          minItems: 2
+          maxItems: 100
+          items: { $ref: "#/components/schemas/RouteStopInput" }
+
+    Route:
+      type: object
+      required: [id, trainId, active, stops]
+      properties:
+        id: { type: string, format: uuid }
+        trainId: { type: string, format: uuid }
+        active: { type: boolean }
+        stops:
+          type: array
+          items: { $ref: "#/components/schemas/RouteStop" }
+
+    # --- Trips ---------------------------------------------------------------
+    TrainRunStatus:
+      type: string
+      enum: [scheduled, departed, completed, cancelled]
+
+    Journey:
+      type: object
+      required: [fromStopSeq, toStopSeq, fromStop, toStop, departureAt, arrivalAt, durationMinutes]
+      properties:
+        fromStopSeq: { type: integer, minimum: 0 }
+        toStopSeq: { type: integer, minimum: 1 }
+        fromStop: { $ref: "#/components/schemas/StationRef" }
+        toStop: { $ref: "#/components/schemas/StationRef" }
+        departureAt: { type: string, format: date-time }
+        arrivalAt: { type: string, format: date-time }
+        durationMinutes: { type: integer, minimum: 0 }
+
+    ClassAvailability:
+      type: object
+      required: [travelClass, fare, availableSeats]
+      properties:
+        travelClass: { $ref: "#/components/schemas/TravelClass" }
+        fare: { $ref: "#/components/schemas/Money" }
+        availableSeats: { type: integer, minimum: 0 }
+
+    TripSummary:
+      type: object
+      required: [id, status, train, serviceDate, journey, classes]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/TrainRunStatus" }
+        train: { $ref: "#/components/schemas/Train" }
+        serviceDate: { type: string, format: date }
+        journey: { $ref: "#/components/schemas/Journey" }
+        classes:
+          type: array
+          items: { $ref: "#/components/schemas/ClassAvailability" }
+
+    TripDetail:
+      allOf:
+        - $ref: "#/components/schemas/TripSummary"
+        - type: object
+          required: [stops]
+          properties:
+            stops:
+              type: array
+              items: { $ref: "#/components/schemas/RouteStop" }
+
+    TripList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/TripSummary" }
+        nextCursor: { type: [string, "null"] }
+
+    SeatAvailability:
+      type: object
+      required: [id, label, available]
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string, maxLength: 20 }
+        available: { type: boolean }
+
+    CoachMap:
+      type: object
+      required: [id, code, seats]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, maxLength: 10 }
+        seats:
+          type: array
+          items: { $ref: "#/components/schemas/SeatAvailability" }
+
+    SeatMap:
+      type: object
+      required: [tripId, travelClass, journey, coaches]
+      properties:
+        tripId: { type: string, format: uuid }
+        travelClass: { $ref: "#/components/schemas/TravelClass" }
+        journey: { $ref: "#/components/schemas/Journey" }
+        coaches:
+          type: array
+          items: { $ref: "#/components/schemas/CoachMap" }
+
+    # --- Bookings ------------------------------------------------------------
+    BookingStatus:
+      type: string
+      enum: [pending_payment, confirmed, expired, cancelled, completed, payment_review]
+
+    ReservationStatus:
+      type: string
+      enum: [held, confirmed, released, expired]
+
+    PassengerInput:
+      type: object
+      additionalProperties: false
+      required: [fullName]
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 200 }
+        age: { type: [integer, "null"], minimum: 0, maximum: 120 }
+        gender: { type: [string, "null"], enum: [male, female, other, null] }
+        idNumber: { type: [string, "null"], maxLength: 64 }
+
+    CreateBookingRequest:
+      type: object
+      additionalProperties: false
+      required: [tripId, fromStopSeq, toStopSeq, travelClassId, passengers]
+      properties:
+        tripId: { type: string, format: uuid }
+        fromStopSeq: { type: integer, minimum: 0 }
+        toStopSeq: { type: integer, minimum: 1 }
+        travelClassId: { type: string, format: uuid }
+        seats:
+          type: array
+          description: Optional seat ids. When omitted, seats are assigned server-side (D5).
+          minItems: 1
+          uniqueItems: true
+          items: { type: string, format: uuid }
+        passengers:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/PassengerInput" }
+
+    SeatReservation:
+      type: object
+      required: [id, seatId, coachCode, seatLabel, fromStopSeq, toStopSeq, status]
+      properties:
+        id: { type: string, format: uuid }
+        seatId: { type: string, format: uuid }
+        coachCode: { type: string, maxLength: 10 }
+        seatLabel: { type: string, maxLength: 20 }
+        fromStopSeq: { type: integer, minimum: 0 }
+        toStopSeq: { type: integer, minimum: 1 }
+        status: { $ref: "#/components/schemas/ReservationStatus" }
+
+    Passenger:
+      type: object
+      required: [id, fullName, fare, reservation]
+      properties:
+        id: { type: string, format: uuid }
+        fullName: { type: string, maxLength: 200 }
+        age: { type: [integer, "null"] }
+        gender: { type: [string, "null"], enum: [male, female, other, null] }
+        idNumber: { type: [string, "null"] }
+        fare: { $ref: "#/components/schemas/Money" }
+        reservation:
+          oneOf:
+            - $ref: "#/components/schemas/SeatReservation"
+            - type: "null"
+
+    TrainRunRef:
+      type: object
+      required: [id, train, serviceDate, departureAt, arrivalAt, status]
+      properties:
+        id: { type: string, format: uuid }
+        train: { $ref: "#/components/schemas/Train" }
+        serviceDate: { type: string, format: date }
+        departureAt: { type: string, format: date-time }
+        arrivalAt: { type: string, format: date-time }
+        status: { $ref: "#/components/schemas/TrainRunStatus" }
+
+    PaymentSummary:
+      type: object
+      required: [id, status]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/PaymentStatus" }
+        redirectUrl: { type: [string, "null"], format: uri }
+
+    Booking:
+      type: object
+      required:
+        [id, status, createdAt, updatedAt, trip, journey, travelClass, total, passengers]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/BookingStatus" }
+        pnr: { type: [string, "null"] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        holdExpiresAt: { type: [string, "null"], format: date-time }
+        confirmedAt: { type: [string, "null"], format: date-time }
+        trip: { $ref: "#/components/schemas/TrainRunRef" }
+        journey: { $ref: "#/components/schemas/Journey" }
+        travelClass: { $ref: "#/components/schemas/TravelClass" }
+        total: { $ref: "#/components/schemas/Money" }
+        passengers:
+          type: array
+          items: { $ref: "#/components/schemas/Passenger" }
+        latestPayment:
+          oneOf:
+            - $ref: "#/components/schemas/PaymentSummary"
+            - type: "null"
+
+    BookingSummary:
+      type: object
+      required: [id, status, createdAt, trip, journey, travelClass, total, passengerCount]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/BookingStatus" }
+        pnr: { type: [string, "null"] }
+        createdAt: { type: string, format: date-time }
+        holdExpiresAt: { type: [string, "null"], format: date-time }
+        trip: { $ref: "#/components/schemas/TrainRunRef" }
+        journey: { $ref: "#/components/schemas/Journey" }
+        travelClass: { $ref: "#/components/schemas/TravelClass" }
+        total: { $ref: "#/components/schemas/Money" }
+        passengerCount: { type: integer, minimum: 1 }
+
+    BookingList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/BookingSummary" }
+        nextCursor: { type: [string, "null"] }
+
+    # --- Payments ------------------------------------------------------------
+    PaymentStatus:
+      type: string
+      enum: [initiated, succeeded, failed, abandoned, refunded]
+
+    Payment:
+      type: object
+      required: [id, bookingId, provider, status, amount, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        bookingId: { type: string, format: uuid }
+        provider: { type: string, enum: [sslcommerz] }
+        status: { $ref: "#/components/schemas/PaymentStatus" }
+        amount: { $ref: "#/components/schemas/Money" }
+        redirectUrl: { type: [string, "null"], format: uri }
+        failureCode: { type: [string, "null"] }
+        createdAt: { type: string, format: date-time }
+        verifiedAt: { type: [string, "null"], format: date-time }
+
+    PaymentNotification:
+      type: object
+      additionalProperties: true
+      required: [tran_id, status]
+      description: |
+        SSLCOMMERZ IPN form fields. The adapter validates known fields and ignores the rest;
+        the authoritative check is a server-side verification call, not this payload.
+      properties:
+        tran_id: { type: string }
+        status: { type: string }
+        val_id: { type: string }
+        amount: { type: string }
+        currency: { type: string }
+
+    IpnResponse:
+      type: object
+      required: [accepted]
+      properties:
+        accepted: { type: boolean }
+
+    # --- Admin ---------------------------------------------------------------
+    CoachCreate:
+      type: object
+      additionalProperties: false
+      required: [code, travelClassCode, seats]
+      properties:
+        code: { type: string, minLength: 1, maxLength: 10 }
+        travelClassCode: { type: string, minLength: 2, maxLength: 20 }
+        seats:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: { $ref: "#/components/schemas/SeatCreate" }
+
+    SeatCreate:
+      type: object
+      additionalProperties: false
+      required: [label]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 20 }
+        seatType: { type: string, maxLength: 40 }
+
+    TrainRunCreate:
+      type: object
+      additionalProperties: false
+      required: [trainId, serviceDate, departureAt, arrivalAt, coaches]
+      properties:
+        trainId: { type: string, format: uuid }
+        serviceDate: { type: string, format: date }
+        departureAt: { type: string, format: date-time }
+        arrivalAt: { type: string, format: date-time }
+        salesCloseAt: { type: [string, "null"], format: date-time }
+        coaches:
+          type: array
+          minItems: 1
+          maxItems: 30
+          items: { $ref: "#/components/schemas/CoachCreate" }
+
+    CoachSummary:
+      type: object
+      required: [id, code, travelClass, seatCount]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, maxLength: 10 }
+        travelClass: { $ref: "#/components/schemas/TravelClass" }
+        seatCount: { type: integer, minimum: 1 }
+
+    TrainRunAdmin:
+      type: object
+      required:
+        [id, train, serviceDate, status, departureAt, arrivalAt, coaches]
+      properties:
+        id: { type: string, format: uuid }
+        train: { $ref: "#/components/schemas/Train" }
+        serviceDate: { type: string, format: date }
+        status: { $ref: "#/components/schemas/TrainRunStatus" }
+        departureAt: { type: string, format: date-time }
+        arrivalAt: { type: string, format: date-time }
+        salesCloseAt: { type: [string, "null"], format: date-time }
+        coaches:
+          type: array
+          items: { $ref: "#/components/schemas/CoachSummary" }
+
+    TrainRunAdminList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/TrainRunAdmin" }
+        nextCursor: { type: [string, "null"] }
