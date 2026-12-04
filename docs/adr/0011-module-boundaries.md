@@ -1,6 +1,6 @@
 # 0011. Module boundaries and in-process communication
 
-- Status: **Proposed — needs user sign-off.**
+- Status: **Accepted — user-directed 2026-12-04.**
 - Date: 2026-12-03
 
 ## Context
@@ -13,10 +13,13 @@ distributed-transaction problem inside one process.
 
 Modules: `auth`, `users`, `catalog`, `inventory`, `booking`, `payment`, `admin`.
 
+Internal file layout is governed by ADR-0018 (flat `routes`/`controller`/`service`/`model`);
+this ADR governs boundaries between modules.
+
 1. **Data ownership.** Each module owns its collections. No module reads or writes another
    module's collections, models or repositories.
-2. **Public surface.** A module exposes application services and read DTOs only. Types from
-   `domain/` and `infrastructure/` are not exported across modules.
+2. **Public surface.** A module exposes services and read DTOs only. Types from `*.model.ts`
+   are not exported across modules.
 3. **Dependency direction.** One-way, acyclic:
    `admin → {booking, inventory, catalog}`, `payment → booking`,
    `booking → {inventory, catalog}`, `inventory → catalog`, `auth → users`.

@@ -36,7 +36,7 @@ mechanism has to be replaced without weakening the guarantee.
 ## Decision
 
 - MongoDB is the system of record. Data access uses the official `mongodb` driver; there is no
-  ORM, ODM or Prisma. Repository ports stay in `application/`; adapters in `infrastructure/`.
+  ORM, ODM or Prisma. Collection access lives in `*.model.ts`; the internal layout is ADR-0018.
 - A seat claim is stored as one document per **journey segment**: `_id` is
   `"<trainRunId>:<seatId>:<segmentSeq>"` and is unique by construction. A journey
   `[fromStopSeq, toStopSeq)` inserts segments `fromStopSeq … toStopSeq-1` inside a transaction.
@@ -85,7 +85,7 @@ mechanism has to be replaced without weakening the guarantee.
 ## Follow-ups
 
 - Choose the driver version and a UUIDv7 generation approach at stage 1.
-- Confirm the MongoDB hosting/topology with Q10 (Atlas vs self-hosted, region, backups).
+- MongoDB hosting/topology: Atlas M0 in Mumbai for now (ADR-0022), paid tier before payments.
 - Decide a retention/archival policy for released occupancy documents at stage 5.
 - Confirm that the 100-stop route bound and 30 × 200 coach/seat bound keep run documents well
   below the 16 MB document limit (they do; see `04-database-design.md` §9).

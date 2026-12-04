@@ -33,18 +33,18 @@ There is no shared package. The apps are independent npm projects and deploy sep
 Rules:
 
 - A module owns its collections. No cross-module collection access; call the other module's
-  public application service.
-- Every module uses the four layers from `AGENTS.md`.
+  public service.
+- Every module uses the flat layout: routes → controller → service → model (ADR-0018).
 - Shared code must be domain-free (ids, clock, money, result, error base) before it is
   extracted.
 
 ## Request pipeline
 
 1. `requestContext` middleware: request id, logger, principal (after auth middleware).
-2. Router: schema-validated params/query/body (Q26); rejects unknown fields.
+2. Router: hand-written validation of params/query/body (ADR-0015); rejects unknown fields.
 3. Use case: authorization + invariants + transaction scope.
 4. Presenter: maps domain result to a response DTO. Controllers never return entities.
-5. Global error middleware: maps typed domain/application errors to the documented error
+5. Global error middleware: maps typed domain/service errors to the documented error
    envelope; unknown errors → `INTERNAL` with no internals leaked.
 
 API is versioned under `/api/v1`. Health endpoints are unversioned.
@@ -52,7 +52,7 @@ API is versioned under `/api/v1`. Health endpoints are unversioned.
 ## Data and transactions
 
 MongoDB with a **replica set** (required by rule 6; see ADR-0005). Transactions are opened by
-the application layer through a `UnitOfWork` port and used only where an invariant spans
+the service layer through a transaction context and used only where an invariant spans
 documents:
 
 - seat reservation / booking confirmation
@@ -63,7 +63,7 @@ Single-document writes do not use transactions.
 
 ## Cross-cutting
 
-- Config parsed once at boot with the chosen validator (Q26); `process.env` is never read after boot.
+- Config parsed once at boot by a hand-written validator (ADR-0015); `process.env` is never read after boot.
 - Structured logging (pino) with request id; no secrets, tokens or full PII.
 - CORS allowlist, security headers, rate limits on auth and payment initiation.
 - Authorization decisions live in use cases, never in the web app.
@@ -76,4 +76,4 @@ its own environment configuration; secrets never enter the repo.
 ## Unresolved here
 
 - Browser → API topology (direct cross-origin vs Next.js BFF) — ADR-0007.
-- OpenAPI authoring strategy — Q3 (ADR-0008 withdrawn).
+- OpenAPI authoring — hand-written spec (ADR-0016).

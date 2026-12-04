@@ -6,7 +6,7 @@ where a screen needs data the contract does not expose, it is listed in §14 rat
 
 Sources: `01-requirements.md` (roles, FR/NFR, acceptance criteria), `02-domain-model.md`
 (segment seats, hold/payment lifecycles), `03-architecture.md` (direct cookie auth, module
-boundaries), `05-api-guide.md`, `05-api-specification.yaml`, `conventions.md`, ADR-0002/0007/0012.
+boundaries), `05-api-guide.md`, `05-api-specification.yaml`, `conventions.md`, ADR-0002/0007/0013.
 
 Design defaults proposed here are **not approvals**. Business-dependent items remain in
 `open-questions.md` and are mapped in §15.
@@ -15,8 +15,9 @@ Design defaults proposed here are **not approvals**. Business-dependent items re
 
 ## 1. The experience in one paragraph
 
-A passenger searches a dated journey, compares departures and classes, chooses seats (or asks
-the system to choose), enters passenger details, and holds the seats by creating a booking. They
+A passenger searches a dated journey, compares departures and classes, chooses a class and
+traveller count, enters passenger details, and holds the seats by creating a booking; the server
+assigns the seats. They
 then pay on SSLCOMMERZ, return to a page that checks the server, and receive a confirmed booking
 with a PNR once verification succeeds. The interface is schedule-first: departure and arrival
 times, the route, the class and the total are visible at every step. Colour is used for state,
@@ -25,7 +26,8 @@ payment succeeded before the API says so.
 
 The administrator experience is a small operations console: create reference data, define a
 route, publish dated runs with coaches and seats, and confirm the result appears in search.
-Admin scope is deliberately narrow because Q11 and fare policy (D2) are unresolved.
+Admin scope is deliberately narrow because Q11 is unresolved; the fare policy itself is decided
+(ADR-0024).
 
 ---
 
@@ -37,7 +39,7 @@ Admin scope is deliberately narrow because Q11 and fare policy (D2) are unresolv
 | --- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | **Schedule first**          | Time, duration, route and fare are the largest content on results and trip pages.                                                            |
 | 2   | **No false certainty**      | Availability is labelled advisory; seats are held only after booking creation; payment is "confirmed" only after server verification.        |
-| 3   | **One decision per screen** | Search → choose train → choose seats → passengers → pay → confirm. No payment fields appear before the total is known.                       |
+| 3   | **One decision per screen** | Search → choose train/class → passengers → pay → confirm. Seat numbers are assigned by the server when the hold is created. No payment fields appear before the total is known. |
 | 4   | **Server is truth**         | The UI never computes a price, availability count, seat status or booking state. It renders API values and forwards choices.                 |
 | 5   | **Recover, do not restart** | Sign-in, seat conflicts, rate limits and network errors preserve the draft and explain the next action.                                      |
 | 6   | **Accessible by default**   | Keyboard, screen reader, zoom and 360 px mobile are part of the design, not a later pass.                                                    |
@@ -55,15 +57,13 @@ stage 7; this document specifies behaviour and visual intent, not component code
 | `surface`       | `#FFFFFF`                  | Cards, sheets, sticky bars               |
 | `ink`           | `#12231D` deep green-black | Primary text                             |
 | `muted`         | `#5C6B64`                  | Secondary text, metadata                 |
-| `primary`       | `#0B6B57` rail green       | Primary actions, selected seats, links   |
+| `primary`       | `#0B6B57` rail green       | Primary actions, PNR, links              |
 | `primaryStrong` | `#075244`                  | Pressed/hover primary                    |
 | `accent`        | `#D98A22` signal amber     | Holds, countdown warnings, attention     |
 | `success`       | `#16794C`                  | Confirmed, paid                          |
 | `danger`        | `#B42318`                  | Definitive failure, destructive warnings |
 | `info`          | `#2457A6`                  | Neutral information, review states       |
 | `border`        | `#DCE3DE`                  | Dividers, inputs, card edges             |
-| `seatFree`      | `#FFFFFF` + border         | Available seat                           |
-| `seatTaken`     | `#E6EAE7`                  | Unavailable seat                         |
 
 - **Type:** Inter or Geist; body 16/24, small 14/20, caption 12/16, H1 28/36, H2 22/30, H3 18/26,
   display 32/40. Times and fares use tabular numerals. PNR uses a monospaced face with wide
@@ -73,7 +73,7 @@ stage 7; this document specifies behaviour and visual intent, not component code
 - **Shape:** 12–16 px radii, 1 px borders, minimal shadow. Cards may use a dashed "ticket"
   divider, but never a perforation that hides content from screen readers.
 - **Icons:** Lucide via shadcn/ui; icons always accompany a text label for status.
-- **Motion:** 150–200 ms ease-out for drawers, step changes and seat selection; honour
+- **Motion:** 150–200 ms ease-out for drawers, step changes and class selection; honour
   `prefers-reduced-motion`. No confetti, no bouncing.
 - **Imagery:** a thin route line with station dots is the recurring motif. No stock train photos
   in the booking path.
@@ -84,8 +84,8 @@ stage 7; this document specifies behaviour and visual intent, not component code
 These are named so the design can be discussed and tested. No code is implied.
 
 - **Navigation:** app header, mobile tab bar, checkout header, stepper, admin sidebar, breadcrumb.
-- **Inputs:** station combobox, date field, traveller stepper, class selector, seat grid, seat
-  list (accessible alternative), text field, select, checkbox, drawer/dialog.
+- **Inputs:** station combobox, date field, traveller stepper, class selector, text field, select,
+  checkbox, drawer/dialog.
 - **Display:** trip card, class row, route timeline, fare line, order summary, hold countdown,
   status badge, PNR block, empty state, error panel, request-id footnote, toast.
 - **Admin:** data table/card list, publish-run form, coach repeater, seat-label bulk entry,
@@ -95,13 +95,13 @@ These are named so the design can be discussed and tested. No code is implied.
 
 | Rule                                                          | Example                                                                                                            |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Say what happened, then what to do                            | "Those seats were taken while you were choosing. Pick different seats — your passenger details are safe."          |
+| Say what happened, then what to do                            | "We could not assign seats on this trip. Try again — your passenger details are safe."                             |
 | Name the object, not the database                             | "Booking reference (PNR)", not "booking row" or "aggregate".                                                       |
 | Never blame the user                                          | "Your session expired", not "You were idle too long."                                                              |
 | Never promise what is not verified                            | "Payment received — confirming your booking", not "Payment successful" on return.                                  |
 | Use BDT and Asia/Dhaka explicitly where ambiguity is possible | "Fri 4 Dec 2026 · 08:00 (Dhaka)" / "৳1,800 BDT".                                                                   |
 | Keep error copy short and safe to display                     | The API guarantees `message` is safe; UI may replace it with friendlier copy, but must keep `requestId` available. |
-| Do not expose internal codes as the main message              | Show "Seats no longer available"; keep `SEAT_UNAVAILABLE` in details/support copy.                                 |
+| Do not expose internal codes as the main message              | Show "Seats could not be assigned"; keep `SEAT_UNAVAILABLE` in details/support copy.                               |
 
 ---
 
@@ -109,9 +109,9 @@ These are named so the design can be discussed and tested. No code is implied.
 
 | Role          | Can do in the UI                                                                | Entry              | Cannot do                                                             |
 | ------------- | ------------------------------------------------------------------------------- | ------------------ | --------------------------------------------------------------------- |
-| Guest         | Search, view trips, view seat maps, start a selection, register/sign in         | `/`                | Create a booking, pay, view bookings, see admin                       |
+| Guest         | Search, view trips, view class availability, register/sign in                  | `/`                | Create a booking, pay, view bookings, see admin                       |
 | Passenger     | Everything a guest can, plus create/pay/view **own** bookings, view account     | `/` or `/bookings` | See another user's booking, access admin                              |
-| Administrator | Admin catalog/inventory screens, plus the passenger experience and own bookings | `/admin`           | See all bookings, cancel/refund, manage fares or bookings (Q11/D2/D4) |
+| Administrator | Admin catalog/inventory screens, plus the passenger experience and own bookings | `/admin`           | See all bookings, cancel/refund, manage fares or bookings (Q11) |
 
 Rules:
 
@@ -119,8 +119,8 @@ Rules:
   operation (NFR-002). A passenger who types `/admin` gets the 403 surface, not a blank page.
 - An administrator still sees only their own bookings. There is no "all bookings" screen in the
   MVP because Q11 is unresolved; do not imply one.
-- Admin accounts are provisioned outside the public flow (Q24). There is no role-management UI.
-- Anonymous users may **view and select** seats, but the selection is not held. Sign-in is
+- Admin accounts are provisioned outside the public flow (ADR-0019). There is no role-management UI.
+- Anonymous users may search and view trips; no seat is held until a booking exists. Sign-in is
   required at the passenger-details step. This is a deliberate design default (U1), not a
   requirement.
 
@@ -153,7 +153,7 @@ Mobile
 Checkout shell (no bottom tabs, reduced header)
 ┌──────────────────────────────────────────────┐
 │ ◉ Railway   Secure checkout      [Back]      │
-│ ① Seats ─ ② Passengers ─ ③ Payment ─ ④ Done │
+│ ① Passengers ─ ② Payment ─ ③ Confirmed       │
 └──────────────────────────────────────────────┘
 ```
 
@@ -204,8 +204,7 @@ Routes are proposed Next.js paths. Query parameters in **bold** are required for
 | `/`                                  | Marketing + search | Public            | Explain the service, start a search                                   | `GET /stations`, `GET /travel-classes`                             | Search state is local until submitted.                                                                                                  |
 | `/search`                            | Results            | Public            | List trips for a journey/date                                         | `GET /trips`                                                       | **from**, **to**, **date** sent to the API; optional `class`. `passengers` is UI state only — the API has no traveller-count parameter. |
 | `/trips/[tripId]`                    | Trip detail        | Public            | Stops, classes, fares, availability; choose class and traveller count | `GET /trips/{tripId}`                                              | **from**, **to** sent to the API; `passengers` is UI state only.                                                                        |
-| `/trips/[tripId]/seats`              | Seat selection     | Public            | Per-seat availability for the journey/class                           | `GET /trips/{tripId}/seat-map`                                     | **from**, **to**, **travelClassId**; selection in draft.                                                                                |
-| `/checkout/[tripId]/passengers`      | Passenger details  | Passenger         | Collect passengers, create the hold                                   | `POST /bookings`, `GET /me`                                        | **from**, **to**, **travelClassId**; auth gate.                                                                                         |
+| `/checkout/[tripId]/passengers`      | Passenger details  | Passenger         | Collect passengers; create the hold and receive the seat assignment   | `POST /bookings`, `GET /me`                                        | **from**, **to**, **travelClassId**; auth gate. Seats are assigned by the server (ADR-0026).                                             |
 | `/bookings`                          | My bookings        | Passenger         | List own bookings                                                     | `GET /bookings`                                                    | Cursor pagination, status filter.                                                                                                       |
 | `/bookings/[bookingId]`              | Booking detail     | Passenger (owner) | Itinerary, passengers, seats, payment state                           | `GET /bookings/{bookingId}`                                        | 404 for another user's booking.                                                                                                         |
 | `/bookings/[bookingId]/pay`          | Payment            | Passenger (owner) | Show hold, total, start payment                                       | `GET /bookings/{bookingId}`, `POST /bookings/{bookingId}/payments` | Redirects to SSLCOMMERZ.                                                                                                                |
@@ -214,7 +213,7 @@ Routes are proposed Next.js paths. Query parameters in **bold** are required for
 | `/sign-in`                           | Auth               | Public            | Email/password and Google sign-in                                     | BetterAuth sign-in, `GET /me`                                      | Internal `returnTo` only.                                                                                                               |
 | `/sign-up`                           | Auth               | Public            | Register                                                              | BetterAuth sign-up, `GET /me`                                      | Non-enumerating errors.                                                                                                                 |
 | `/auth/complete`                     | Auth handoff       | Public            | Normalize the session after OAuth                                     | `GET /me`                                                          | Optional; returns to `returnTo` or `/`.                                                                                                 |
-| `/account`                           | Account            | Passenger         | Show identity and role                                                | `GET /me`                                                          | Read-only until Q16; sign out.                                                                                                          |
+| `/account`                           | Account            | Passenger         | Show identity; edit display name; sign out                            | `GET /me`, `PATCH /me`                                             | Email read-only; no deletion (ADR-0030).                                                                                                |
 | `/403`                               | Error              | Any               | Authenticated but not allowed                                         | —                                                                  | Offers "Back to search".                                                                                                                |
 | `/404`                               | Error              | Any               | Unknown route/resource                                                | —                                                                  | Generic; never confirms existence.                                                                                                      |
 | `/error`                             | Error              | Any               | Unexpected client/server failure                                      | —                                                                  | Shows `requestId` when available.                                                                                                       |
@@ -247,12 +246,11 @@ search, reports or notifications. Those are unresolved or out of scope (§14).
 flowchart LR
     A["Home / search"] --> B["Results"]
     B --> C["Trip detail<br/>class + travellers"]
-    C --> D["Seat selection"]
-    D --> E{"Signed in?"}
+    C --> E{"Signed in?"}
     E -- "no" --> F["Sign in / register"]
     F --> G["Passenger details"]
     E -- "yes" --> G
-    G --> H["POST booking<br/>seats held"]
+    G --> H["POST booking<br/>seats assigned + held"]
     H --> I["Payment page<br/>hold countdown"]
     I --> J["SSLCOMMERZ"]
     J --> K["Return page<br/>server check"]
@@ -269,7 +267,7 @@ The six requested phases map to surfaces as follows:
 | -------------------- | ------------------------------- | -------------------------------------------------------- | --------------------------------------------- |
 | 1. Search            | `/` → `/search`                 | Origin, destination, date, class filter, traveller count | Matching runs, fares, advisory availability   |
 | 2. Train selection   | `/trips/[tripId]`               | Departure, class, traveller count confirmation           | Stops, journey sequence, fare, availability   |
-| 3. Seat selection    | `/trips/[tripId]/seats`         | Seat ids, or "choose for me"                             | Which seats are actually free for the journey |
+| 3. Seat assignment   | (no screen)                     | Nothing                                                  | Seat numbers allocated when the hold is created (ADR-0026) |
 | 4. Passenger details | `/checkout/[tripId]/passengers` | Names and permitted passenger fields                     | Total, hold expiry, seat assignment           |
 | 5. Payment           | `/bookings/[id]/pay` → gateway  | Whether to pay                                           | Amount, gateway session, verification         |
 | 6. Confirmation      | `/bookings/[id]/confirmation`   | Nothing                                                  | PNR, confirmed seats, final state             |
@@ -303,16 +301,16 @@ Each result card shows:
 - Origin and destination station names, with the intermediate route available on the detail page.
 - Class rows: class name, fare per passenger, and seats available **for this journey**.
 - A sold-out class remains visible but disabled, with "Sold out" text (AC-01.3), not omitted.
-- A single primary action: "Select" / "View seats".
+- A single primary action: "Select class".
 
 Ordering is the API's departure-time order. There is no client-side sort control, because the
 contract defines a fixed order. A class filter narrows results using the API `class` parameter;
 changing it re-queries rather than filtering already-loaded pages.
 
 **Traveller count** is chosen on the trip detail page (or adjusted in the results header) because
-seat selection needs a target count. Changing it after seats are selected prompts:
-"Change travellers? Your current seat selection will be cleared." The count never exceeds the
-server's maximum; the UI cap is a placeholder until D8 is decided.
+it determines the number of seats and the total. Changing it before the booking is created simply
+updates the estimate; after a hold exists, changes require letting it expire and starting a new
+booking. The count never exceeds the server's maximum of six (ADR-0025).
 
 **Pagination:** "Load more" appends the next cursor page. The list keeps its scroll position and
 announces the number of new results. There is no infinite scroll in the MVP, to keep keyboard and
@@ -330,42 +328,25 @@ screen-reader behavior predictable.
 - Class cards: fare, availability for the selected journey, and a radio selection. A class with
   zero seats is disabled but visible.
 - Traveller stepper with the same provisional cap.
-- Primary action: "Continue to seats". Secondary: "Back to results".
+- Primary action: "Continue to passenger details". Secondary: "Back to results".
 - The page states: "Availability is updated from the server and can change before your seats are
   held." This is not fine print hidden in a tooltip.
 
 The journey's `fromStopSeq`/`toStopSeq` returned here are retained in the draft and sent with the
 booking; the UI never derives sequence numbers from station names.
 
-### 6.5 Seat selection
+### 6.5 Seat assignment (no screen)
 
-**Goal:** choose exactly one seat per traveller, or delegate assignment.
+There is no seat-selection step in the MVP (ADR-0026). The passenger does not see or choose seat
+numbers before booking; the server assigns one seat per traveller when the hold is created,
+preferring to keep the booking in one coach. The assigned coach and seat labels appear on the
+payment page, the booking detail and the confirmation.
 
-Layout:
-
-- Journey/class summary at the top, with a "Change class" link back to the trip page.
-- Coach tabs (one coach at a time on mobile) and a seat grid. The API exposes coach code, seat
-  label and availability only; the grid renders seats in server order. It does not claim to be a
-  physical coach map until layout metadata exists (G5).
-- Legend with icon + text: available, selected, unavailable. Colour is never the only signal.
-- Selected summary: seat labels, count `2 of 2 selected`, "Clear selection", "Refresh".
-- A "List view" toggle renders the same seats as a labelled checkbox list for keyboard and
-  screen-reader users.
-- Primary action is disabled until exactly the traveller count is selected.
-- "Choose seats for me" is shown only if automatic assignment is approved (D5). It submits no
-  `seats` array and lets the server assign.
-
-Rules and recovery:
-
-- Selecting beyond the traveller count is blocked with an inline hint; deselect first.
-- Availability is advisory (AV-6). If the API later returns `409 SEAT_UNAVAILABLE`, the UI
-  refreshes the map, marks the lost seats, preserves passenger data, and asks for a new choice.
-  It never silently substitutes seats.
-- "Refresh" drops selections that are no longer available and explains which ones changed.
-- Changing class or journey clears the selection; changing traveller count trims or clears it
-  with confirmation.
-- Seats are **not held** on this screen. Copy says: "Your seats are held only when you continue
-  and create the booking."
+- The trip page explains: "Seats are assigned automatically. You will see them before paying."
+- No seat map, seat grid, coach tabs or "choose seats for me" control is rendered.
+- If the server cannot allocate seats after its bounded retries, the booking fails with
+  `409 SEAT_UNAVAILABLE`; the UI keeps the passenger form data and asks the user to try again.
+- Seats are still **not held** until the booking is created.
 
 ### 6.6 Authentication gate
 
@@ -374,13 +355,12 @@ open and matches the fact that no inventory is held until booking creation.
 
 - Anonymous: a focused sign-in/register panel (page or sheet) with `returnTo` set to the
   checkout route. Google and email/password are both offered.
-- After auth, the draft is restored and the seat map is re-fetched. If any selected seat is gone,
-  the conflict flow runs before the passenger form is shown.
+- After auth, the draft is restored; availability and fares are re-validated when the hold is
+  created, so no seat map needs refetching.
 - OAuth returns through `/auth/complete`, which reads `GET /me` and forwards to the internal
   `returnTo`. Only relative, allow-listed paths are accepted; external URLs are discarded.
-- If email verification is required (Q6/A3), the gate becomes "Verify your email to continue",
-  with resend behaviour only after that policy exists. Until then, no verification wall is
-  invented.
+- Email verification is required before booking (ADR-0017): the gate is "Verify your email to
+  continue", with resend behaviour. Unverified users may sign in and browse but cannot hold seats.
 - If the session expires mid-checkout: a modal explains it, preserves the draft or booking id,
   signs the user in, and returns to the same step. After a booking exists, the booking id is the
   recovery anchor; before that, the draft is.
@@ -389,14 +369,14 @@ open and matches the fact that no inventory is held until booking creation.
 
 **Goal:** collect the minimum passenger data and create the booking atomically.
 
-- One card per traveller, numbered. Full name is required; age, gender and ID number render as
-  optional until D11/Q16 decides otherwise. Labels do not promise that optional fields are
-  optional forever; the form is data-driven from the contract.
+- One card per traveller, numbered. Full name and age (3–120) are required; there are no other
+  passenger fields in the MVP (ADR-0027). The form is data-driven from the contract.
 - The signed-in account email is shown as the contact, read-only. No separate contact form is
-  invented, and no "confirmation email sent" promise is made (Q14).
-- Order summary (sticky on desktop, collapsible on mobile): journey, class, seat labels, fare per
-  passenger, estimated total. The total is labelled "Estimated" until the booking response
-  returns the server total.
+  invented, and no "confirmation email sent" promise is made (ADR-0028).
+- Order summary (sticky on desktop, collapsible on mobile): journey, class, fare per passenger
+  with an adult/child label, estimated total. Seat numbers are not known yet and are not shown
+  until the booking response returns them. The total is labelled "Estimated" until the booking
+  response returns the server total.
 - Before submit, a short notice: "Your seats are held as soon as you continue. Passenger details
   cannot be edited after that in this version." This reflects the absence of a booking-update
   endpoint.
@@ -407,11 +387,12 @@ open and matches the fact that no inventory is held until booking creation.
 Submission behaviour:
 
 1. Generate one `Idempotency-Key` for this booking attempt and retain it across retries.
-2. `POST /bookings` with `tripId`, `fromStopSeq`, `toStopSeq`, `travelClassId`, optional `seats`,
-   and `passengers`.
+2. `POST /bookings` with `tripId`, `fromStopSeq`, `toStopSeq`, `travelClassId` and `passengers`.
+   No `seats` field is sent; the server assigns seats (ADR-0026).
 3. `201` → navigate to `/bookings/{id}/pay`. The hold clock now starts; the UI uses
-   `holdExpiresAt` from the response.
-4. `409 SEAT_UNAVAILABLE` → return to seat selection, refresh, keep passengers and draft.
+   `holdExpiresAt` from the response and shows the assigned seats.
+4. `409 SEAT_UNAVAILABLE` → keep passenger data and the idempotency key; explain that seats could
+   not be allocated and offer a retry. Do not send explicit seat ids or invent substitutes.
 5. `400` → map `details[].path` (`passengers[0].fullName`) to fields; keep all input.
 6. `401` → sign-in gate, then resubmit with the **same** key.
 7. `409 CONFLICT` → inspect `details[].reason`; for `idempotency_key_reused`, stop and show a
@@ -429,8 +410,8 @@ makes a second delivery safe even if the first response was lost.
 - The page reloads the booking from the API, not from the previous screen's state.
 - Header: "Seats held for 09:42" (from `holdExpiresAt`) and the booking status. No PNR is shown
   here; a PNR exists only after confirmation.
-- Summary: journey, date, class, passengers, seat labels, per-passenger fare, total. No tax,
-  fee or child-fare line is invented (D2).
+- Summary: journey, date, class, passengers, seat labels, per-passenger fare with an adult/child
+  label derived from age, total. No tax or fee line is invented; pricing follows ADR-0024.
 - Primary action: "Pay with SSLCOMMERZ". Copy: "You'll leave Railway and pay on SSLCOMMERZ.
   Your booking is confirmed only after we verify the payment."
 - No card, bank or mobile-wallet fields exist in our UI; no card data is stored (FR-061).
@@ -481,8 +462,8 @@ makes a second delivery safe even if the first response was lost.
   journey and date, class, passenger names, seat labels, total paid, and the booking status.
 - Secondary actions: "View booking", "Book another trip". A print stylesheet may exist, but it is
   not described as a valid travel document until Q17/D12 is answered. No PDF/QR is promised.
-- If Q14 later approves email/SMS, add "Sent to {masked contact}" only after a delivery
-  confirmation exists. Do not show it now.
+- No delivery claim is made. Email/SMS is out of the MVP (ADR-0028), so there is no "Sent to
+  {masked contact}" line until a delivery-status contract exists.
 - The confirmation is also the destination when a passenger revisits a confirmed booking from
   history; it is not a one-time screen.
 
@@ -513,14 +494,14 @@ makes a second delivery safe even if the first response was lost.
 | `completed`       | View only                                                        |
 | `payment_review`  | "Do not pay again"; show support reference and what happens next |
 
-- No cancel or refund button is rendered. Those endpoints do not exist (D4/G7).
+- No cancel or refund button is rendered. Those endpoints do not exist in the MVP (ADR-0025/G7).
 - Another user's booking id returns the same generic 404 surface as a nonexistent one (FR-071).
 
 ### 6.12 Recovery journeys
 
 | Situation                                | Where it surfaces                         | What the UI does                                                                                       |
 | ---------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Seat taken between selection and booking | Passenger submit → `409 SEAT_UNAVAILABLE` | Return to seats, refresh map, mark lost seats, keep passenger data; no auto-substitute                 |
+| Seats cannot be allocated                | Passenger submit → `409 SEAT_UNAVAILABLE` | Keep passenger data and idempotency key, explain and offer retry; no auto-substitute                    |
 | Double-click / lost response on booking  | Passenger submit                          | Button pending; same idempotency key on retry; one booking                                             |
 | Signed out mid-checkout                  | Any protected step                        | Session modal, sign in, return to same step; booking id or draft preserved                             |
 | Payment declined definitively            | Pay page / return                         | `402` panel, retry while hold active, countdown visible                                                |
@@ -606,7 +587,8 @@ with links, not as invented metrics.
    helper accepts comma/range syntax (for example `1A-1F, 2A-2F`) and serialises to explicit
    `{ label }` objects; it never sends the shorthand.
 3. **Review:** counts of coaches and seats, class distribution, service date/time, and a warning
-   that fares are not managed here (D2/G6). Publishing requires a valid route for the train; if
+   that trips without fare rows will not be sellable (ADR-0024/G6). Publishing requires a valid
+   route for the train; if
    the API rejects the run, show "Set the train's route first" with a link when the id is
    available. Publish sends one `POST /admin/train-runs`.
 
@@ -626,7 +608,8 @@ known. Do not show a fake "sales are live" message if fares are unresolved.
 
 The admin UI does **not** provide booking search, cancellation, refunds, fare editing, seat
 blocking, run cancellation, reports or role management. Those are unresolved or out of MVP
-scope (Q11/D2/D4/D15). The UI must not show placeholder buttons for them.
+scope (Q11/D15). The UI must not show placeholder buttons for them. Cancellation/refunds are out
+of the MVP entirely (ADR-0025).
 
 ---
 
@@ -655,7 +638,7 @@ Low fidelity. Labels are placeholders; example values are illustrative, not inve
 │   └────────────────────────────────────────────────────────────────────┘   │
 │                                                                            │
 │   ── route line ──●──────────●──────────●──────────●──────────●─────────   │
-│   Search → choose a train → choose seats → pay → confirmed                 │
+│   Search → choose a train/class → passengers → pay → confirmed             │
 │                                                                            │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -715,7 +698,7 @@ becomes a compact line with fare and availability; the CTA is full width.
 │ └────────────────────────────────────────────────────────────────────────┘ │
 │ Travellers  [ −  2  + ]                                                    │
 │ Availability is updated from the server and can change before you book.    │
-│                                              [ Continue to seats → ]       │
+│                                              [ Continue to passengers → ]  │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -723,60 +706,58 @@ The timeline is a definition list for assistive tech, not a decorative SVG-only 
 stop exposes station and its server offsets; absolute times are shown for the journey endpoints
 until G17 closes.
 
-### 8.4 Seat selection
+### 8.4 Seat assignment (no screen)
+
+There is no seat-selection screen (ADR-0026). The trip page moves straight to passenger details:
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
 │ ◉ Railway   Secure checkout                                [Back]         │
-│ ① Seats ─ ② Passengers ─ ③ Payment ─ ④ Confirmed                         │
+│ ① Passengers ─ ② Payment ─ ③ Confirmed                                   │
 ├────────────────────────────────────────────────────────────────────────────┤
 │ Dhaka → Bogura · Fri 4 Dec · AC Seat · 2 travellers        [Change class]  │
 │                                                                            │
-│ [ Coach A ] [ Coach B ] [ Coach C ]                    12 of 40 available   │
-│ Legend:  ○ Available    ◆ Selected    ✕ Unavailable       [ List view ]    │
-│                                                                            │
-│        ┌──────────────────── Coach B ────────────────────┐                 │
-│        │  01 ○   02 ○   03 ✕  │ aisle │  04 ○   05 ◆     │                 │
-│        │  06 ○   07 ○   08 ✕  │       │  09 ○   10 ○     │                 │
-│        │  11 ○   12 ○   13 ○  │       │  14 ○   15 ○     │                 │
-│        └──────────────────────────────────────────────────┘                 │
-│                                                                            │
-│ Selected: B-05, B-09   (2 of 2)              [Clear]  [Refresh]            │
-│ Seats are held only when you continue and create the booking.              │
+│ Your trip                                                                  │
+│ ┌────────────────────────────────────────────────────────────────────────┐ │
+│ │ Dhaka → Bogura · Fri 4 Dec · AC Seat                                   │ │
+│ │ 2 travellers · ৳900 / person                                           │ │
+│ ├────────────────────────────────────────────────────────────────────────┤ │
+│ │ Seats are assigned automatically when you continue.                    │ │
+│ │ You will see your coach and seat numbers on the next screen, before    │ │
+│ │ you pay.                                                               │ │
+│ └────────────────────────────────────────────────────────────────────────┘ │
 │                                                                            │
 │ [ Back ]                                        [ Continue to passengers → ]│
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Mobile: coach tabs become a horizontally scrollable segmented control; the grid shows one coach
-at a time. The selected summary and CTA sit in a sticky bottom bar above the safe area. The list
-view is a table with checkbox, coach, label, status.
+That page states the assignment rule rather than showing a fake coach layout: seats are chosen by
+the server, preferring one coach, with no window/aisle/berth preference. Seat numbers appear on the
+passenger-details summary only after the booking response returns them.
 
 ### 8.5 Passenger details
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
 │ ◉ Railway   Secure checkout                                [Back]         │
-│ ① Seats ─ ② Passengers ─ ③ Payment ─ ④ Confirmed                         │
+│ ① Passengers ─ ② Payment ─ ③ Confirmed                                   │
 ├──────────────────────────────────────────────────────────────┬─────────────┤
 │ Passenger 1                                                  │ Your trip   │
 │ ┌──────────────────────────────────────────────────────────┐ │ Dhaka → Bogura
 │ │ Full name *  [........................................]  │ │ Fri 4 Dec   │
-│ │ Age          [......]   Gender [ Not specified ▾ ]       │ │ AC Seat     │
-│ │ ID number    [........................................]  │ │ Seats B-05, B-09
+│ │ Age *        [......]                                    │ │ AC Seat     │
 │ └──────────────────────────────────────────────────────────┘ │ 2 passengers│
 │ Passenger 2                                                  │             │
 │ ┌──────────────────────────────────────────────────────────┐ │ Fare   ৳900 │
 │ │ Full name *  [........................................]  │ │ × 2         │
-│ │ Age          [......]   Gender [ Not specified ▾ ]       │ │ ─────────── │
-│ │ ID number    [........................................]  │ │ Est. ৳1,800 │
-│ └──────────────────────────────────────────────────────────┘ │             │
+│ │ Age *        [......]                                    │ │ ─────────── │
+│ └──────────────────────────────────────────────────────────┘ │ Est. ৳1,800 │
 │ Signed in as passenger@example.com                           │ Seats are   │
-│                                                              │ not held yet│
-│ Your seats are held when you continue. Details cannot be     │             │
-│ edited after that in this version.                           │ [Reserve &  │
-│                                                              │  continue →]│
-│ [ Back ]                                                     │             │
+│                                                              │ assigned on │
+│ Your seats are assigned and held when you continue. Details  │ continue    │
+│ cannot be edited after that in this version.                 │             │
+│                                                              │ [Reserve &  │
+│ [ Back ]                                                     │  continue →]│
 └──────────────────────────────────────────────────────────────┴─────────────┘
 ```
 
@@ -788,7 +769,7 @@ the total and CTA in a sticky bottom bar.
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
 │ ◉ Railway   Secure checkout                                [Back]         │
-│ ① Seats ─ ② Passengers ─ ③ Payment ─ ④ Confirmed                         │
+│ ① Passengers ─ ② Payment ─ ③ Confirmed                                   │
 ├──────────────────────────────────────────────────────────────┬─────────────┤
 │ Seats held for  09:42                                        │ Status       │
 │ ┌──────────────────────────────────────────────────────────┐ │ Awaiting     │
@@ -890,7 +871,7 @@ summary, then status-specific actions. On mobile, the passenger table becomes st
 │            │ └───────────────────────────────────────────────────────────┘ │
 │            │                                                               │
 │            │ Review: 2 coaches · 72 seats · 1 class                         │
-│            │ Fares are not managed in this screen (D2).                    │
+│            │ Fares are configured separately (ADR-0024).                   │
 │            │                                         [ Publish run → ]     │
 └────────────┴───────────────────────────────────────────────────────────────┘
 ```
@@ -927,7 +908,7 @@ with the seat-label bulk field and a live count.
 | To         | Station combobox |   Yes    | Must select a station; cannot equal From  | same                                 |
 | Date       | Date picker      |   Yes    | Valid date; not before today (Asia/Dhaka) | Rejects invalid/past/horizon dates   |
 | Class      | Select           |    No    | One of `GET /travel-classes`              | `VALIDATION_FAILED` if unknown       |
-| Travellers | Stepper          |   Yes    | Integer 1–6 provisional (D8)              | Server maximum enforced              |
+| Travellers | Stepper          |   Yes    | Integer 1–6 (ADR-0025)                    | Server maximum enforced              |
 
 Station search is debounced (about 250 ms), requires at least one character, and announces
 "Searching stations", "No stations found" and the result count. Typing free text without choosing
@@ -938,47 +919,47 @@ a result is an error, not a silent code.
 | Field              | Rules                                                                                      |
 | ------------------ | ------------------------------------------------------------------------------------------ |
 | Email              | Required; valid address; ≤254 characters; trimmed; case-insensitive comparison server-side |
-| Password (sign-up) | Required; 8–128 characters provisional (Q6); show/hide toggle; strength hint, not a score  |
+| Password (sign-up) | Required; 8–128 characters (ADR-0017); show/hide toggle; strength hint, not a score       |
 | Confirm password   | Required; must match; client-only check                                                    |
 | Name               | Optional; ≤100 characters                                                                  |
 | Google             | Button starts the BetterAuth social flow; no password fields shown                         |
 
-- Sign-in errors are generic: "Email or password is incorrect." Sign-up with an existing email
-  must not reveal that the email exists (FR-017); use the same neutral surface.
+- Sign-in errors are generic: "Email or password is incorrect." Sign-up with an existing account
+  for the same method must not reveal that it exists (FR-017/ADR-0017); use the same neutral
+  surface.
 - Rate limits show a countdown and preserve the email, never the password.
 - Legal/terms copy is not invented; it appears only after Q18 provides it.
 - `returnTo` must be a relative internal path. External or protocol-relative URLs are discarded.
 
-### 9.4 Seat selection rules
+### 9.4 Seat assignment rules
+
+The MVP has no seat-selection UI (ADR-0026). The rules the UI must respect:
 
 | Rule                               | Behaviour                                                                            |
 | ---------------------------------- | ------------------------------------------------------------------------------------ |
-| Exactly one seat per traveller     | CTA disabled until counts match; helper text states the gap                          |
-| No duplicate seats                 | Clicking a selected seat deselects it; duplicates are impossible in the model        |
-| Available for the whole journey    | The API already filters by journey; the UI labels the journey above the map          |
-| Availability can change            | Refresh re-fetches; lost selections are removed with a notice                        |
-| Unavailable seats                  | Not focusable as options; exposed as "unavailable" in the list view                  |
-| Manual selection not approved (D5) | Hide the map; use "Choose seats for me" and show the server assignment after booking |
-| Seat labels                        | Render as returned; never parse numbers or infer window/aisle without metadata (G5)  |
-| Coach layout                       | Server order in an ordered grid; no claim of physical accuracy                       |
+| One seat per traveller             | The server assigns exactly one seat per passenger; the response is shown in full     |
+| Assigned, not chosen              | No seat picker, no coach tabs, no "choose seats for me". Copy says seats are assigned|
+| Assigned for the whole journey     | The server filters candidates by journey; the UI labels the journey above the summary|
+| Availability can change            | A failed allocation is `409 SEAT_UNAVAILABLE`; the UI keeps the form and offers retry|
+| Coach and seat labels              | Render as returned; never parse numbers or infer window/aisle without metadata (G5)  |
+| Togetherness                       | The server prefers one coach; the UI never promises that a group sits together       |
+| Compatibility                      | The contract has no `seats` field; the UI must not invent one                        |
 
 ### 9.5 Passenger form
 
 | Field     | Required | Rules                                      | Notes                                                 |
 | --------- | :------: | ------------------------------------------ | ----------------------------------------------------- |
 | Full name |   Yes    | Trimmed; 1–200 characters; Unicode allowed | "As it should appear on the ticket"                   |
-| Age       |    No    | Integer 0–120 if present                   | D11 decides whether it becomes required               |
-| Gender    |    No    | `male`, `female`, `other`, or unset        | D11                                                   |
-| ID number |    No    | ≤64 characters                             | Mask in summaries after booking; never place in a URL |
+| Age       |   Yes    | Integer 3–120                              | ADR-0024/ADR-0027; under 3 is not bookable            |
 
-- One card per traveller, count fixed by the seat step. No add/remove passenger control here;
+- One card per traveller, count fixed by the traveller step. No add/remove passenger control here;
   go back to change the count.
 - Duplicate names are allowed. Do not merge passengers.
 - The contact email comes from `GET /me` and is read-only.
-- The form does not ask for seat-to-passenger assignment: the booking contract accepts a seat
-  set, not a mapping (G8). The confirmation shows the server's assignment.
-- On `400`, map field paths and keep the user on the page. On `409 SEAT_UNAVAILABLE`, leave the
-  page only after preserving the passenger data and explaining the seat conflict.
+- The form does not ask for seat-to-passenger assignment: the server assigns seats automatically
+  (ADR-0026). The confirmation shows the assignment.
+- On `400`, map field paths and keep the user on the page. On `409 SEAT_UNAVAILABLE`, preserve
+  the passenger data and explain that seats could not be allocated; offer a retry.
 
 ### 9.6 Payment form
 
@@ -1004,7 +985,7 @@ contract.
 | Run details  | train required; service date; departure and arrival date-times in Asia/Dhaka; optional sales close before departure; arrival may be next day                            |
 | Coach        | code 1–10, unique within run; class code must exist; 1–200 seats                                                                                                        |
 | Seat         | label 1–20, unique within coach; bulk entry expands to explicit objects                                                                                                 |
-| Review       | Shows counts, class distribution, date/time and the D2 fare warning before submit                                                                                       |
+| Review       | Shows counts, class distribution, date/time and the ADR-0024 fare warning before submit                                                                                 |
 
 Admin error mapping:
 
@@ -1023,7 +1004,7 @@ Admin error mapping:
 | `FORBIDDEN`         | 403 surface; no data shown                                                            | Back to search                        |
 | `NOT_FOUND`         | Generic not-found surface (also for another user's booking)                           | My bookings                           |
 | `CONFLICT`          | Status-specific banner; `details.reason` selects copy                                 | Reload the resource                   |
-| `SEAT_UNAVAILABLE`  | Seat conflict panel; refresh map; mark lost seats                                     | Choose different seats                |
+| `SEAT_UNAVAILABLE`  | Allocation-failed panel; keep the form and offer retry                                | Try again                             |
 | `PAYMENT_FAILED`    | Payment failed panel; show whether the booking is still payable and its hold deadline | Try again if payable, or view booking |
 | `RATE_LIMITED`      | "Too many attempts" with `Retry-After` countdown                                      | Wait; form preserved                  |
 | `INTERNAL` (500)    | Generic failure with request id; retry only when safe                                 | Retry / back                          |
@@ -1031,8 +1012,8 @@ Admin error mapping:
 
 Copy examples:
 
-- `SEAT_UNAVAILABLE`: "Those seats were taken while you were choosing. Pick different seats —
-  your passenger details are safe."
+- `SEAT_UNAVAILABLE`: "We could not assign seats on this trip. Try again — your passenger details
+  are safe."
 - `PAYMENT_FAILED`: "The payment was not completed. Your booking is still awaiting payment;
   check the hold time before trying again."
 - `RATE_LIMITED`: "Too many attempts. Try again in 42 seconds."
@@ -1068,8 +1049,8 @@ Copy examples:
 | `confirmed`            | "Confirmed"                                                  |
 | `released` / `expired` | Not shown as active; the booking state explains why          |
 
-`blocked` is never exposed by the API and is never invented in the UI; the seat simply renders as
-unavailable.
+`blocked` is never exposed by the API and is never invented in the UI; a blocked seat simply cannot
+be assigned.
 
 ### 10.2 Page state matrix
 
@@ -1077,9 +1058,8 @@ unavailable.
 | -------------- | -------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------ | --------------------------- |
 | Home search    | Classes/stations load inline; no full-page spinner | Station query: "No stations found"                           | Inline banner; the form remains usable if classes fail | Submit → results            |
 | Results        | 3 skeleton cards; header keeps the search summary  | "No trains match this route and date." Offer edit date/route | Inline retry panel; keep filters                       | Results list; load more     |
-| Trip detail    | Skeleton header + timeline + class rows            | "No classes are configured for this trip."                   | 404 surface for unknown trip; retry for transient      | Continue to seats           |
-| Seat map       | Skeleton coach grid; summary visible               | "No seats are configured in this class."                     | Retry panel; stale-selection notice                    | Continue when count matches |
-| Passenger      | `GET /me` skeleton for the contact                 | Not applicable (1..N passengers)                             | Field errors, seat conflict, session expiry            | Booking created → pay       |
+| Trip detail    | Skeleton header + timeline + class rows            | "No classes are configured for this trip."                   | 404 surface for unknown trip; retry for transient      | Continue to passengers      |
+| Passenger      | `GET /me` skeleton for the contact                 | Not applicable (1..N passengers)                             | Field errors, allocation failure, session expiry       | Booking created → pay       |
 | Pay            | Booking skeleton                                   | Not applicable                                               | Not payable, expired, initiation failure               | Redirect to gateway         |
 | Return         | "Checking your payment" with progress              | Not applicable                                               | Pending/unknown, failed, expired, review, 404          | Confirmation                |
 | Confirmation   | Short skeleton while re-fetching                   | Not applicable                                               | Non-confirmed state redirects with explanation         | PNR + itinerary             |
@@ -1093,10 +1073,10 @@ unavailable.
 - Skeletons match the final layout to avoid shifts. Do not show a full-page spinner for a section
   that can skeletonize.
 - Buttons show a spinner and keep their label width; the page remains scrollable.
-- Navigation between search → trip → seats uses the app router with a top progress bar; the
+- Navigation between search → trip → passengers uses the app router with a top progress bar; the
   previous screen remains visible until the new one is ready where possible.
 - Never optimistically mark a seat as held, a payment as successful, or a booking as confirmed.
-  Seat selection is local only; everything else waits for the server.
+  Everything waits for the server.
 - Long lists append with "Load more", preserving scroll and focus.
 
 ### 10.4 Empty states
@@ -1105,7 +1085,6 @@ unavailable.
 | ----------------------- | ----------------------------------------------------------------- | ----------------------------- |
 | No trips for route/date | "No trains found for this journey on {date}."                     | Edit search; try the next day |
 | Sold-out class          | "Sold out for this journey" (class still visible)                 | Choose another class          |
-| No seats selected       | "Select 2 seats to continue."                                     | Focus the seat grid/list      |
 | No bookings             | "You haven't booked a trip yet."                                  | Search trains                 |
 | No bookings for filter  | "No bookings match this status."                                  | Clear filter                  |
 | No admin records        | "No stations yet." / "No classes yet." / "No runs published yet." | Create the first one          |
@@ -1151,11 +1130,11 @@ unavailable.
 
 | Name | Width        | Layout                                                                      |
 | ---- | ------------ | --------------------------------------------------------------------------- |
-| `xs` | 360–639 px   | Single column; bottom tabs; sticky CTA; one coach at a time                 |
+| `xs` | 360–639 px   | Single column; bottom tabs; sticky CTA                            |
 | `sm` | 640–767 px   | Single column; wider cards; two-up class rows where space allows            |
 | `md` | 768–1023 px  | Single-column checkout with the summary above the form; admin tables appear |
 | `lg` | 1024–1279 px | Persistent admin sidebar; 2-column checkout with sticky summary             |
-| `xl` | ≥1280 px     | Max 1200 px content; wider seat grid; no further density changes            |
+| `xl` | ≥1280 px     | Max 1200 px content; no further density changes                             |
 
 ### 11.2 Surface rules
 
@@ -1165,7 +1144,6 @@ unavailable.
 | Search      | Stacked fields; full-width button                      | 2×2 grid                                | One row                                   |
 | Results     | Stacked cards; class rows compact                      | Cards with side-by-side times           | Cards with full class table               |
 | Trip detail | Timeline collapses to key stops + "Show all"           | Full timeline                           | Two-column: timeline + class panel        |
-| Seat map    | One coach; horizontal coach tabs; sticky selection bar | Two coaches if they fit; list toggle    | Full coach grid + summary rail            |
 | Passenger   | Sticky total/CTA; summary collapsible                  | Single column, summary on top           | 2 columns, sticky summary                 |
 | Payment     | Full-width total and CTA                               | Single column                           | 2 columns                                 |
 | Bookings    | Cards; status filter full width                        | Cards                                   | Cards or 2-column grid                    |
@@ -1174,11 +1152,10 @@ unavailable.
 
 ### 11.3 Mobile specifics
 
-- Minimum touch target 44×44 px; seat hit area at least 44×44 px, with visible focus.
+- Minimum touch target 44×44 px with visible focus.
 - Input font size at least 16 px to avoid iOS zoom.
 - Sticky primary action respects `env(safe-area-inset-bottom)` and never covers the last field.
-- The seat grid may scroll horizontally only inside its container; the page itself never scrolls
-  sideways.
+- The page itself never scrolls sideways.
 - The station combobox opens a full-height sheet with a search field, recent/selected state and a
   clear action. It traps focus and restores it on close.
 - Long PNRs wrap or scroll inside a bordered block; the copy button remains reachable.
@@ -1188,8 +1165,6 @@ unavailable.
 ### 11.4 Desktop specifics
 
 - Checkout summary is sticky below the header and stops before the footer.
-- The seat map uses the available width for one or two coaches, with the selected summary in a
-  right rail. Do not stretch seats beyond a comfortable 56 px.
 - Admin tables use sticky headers within a bounded scroll area; row actions remain visible.
 - Hover is supplementary only; every action is reachable by keyboard and touch.
 
@@ -1219,16 +1194,14 @@ Target: WCAG 2.1 AA (NFR-012 proposed; treat as the design bar unless rejected).
   the traveller number in the group name.
 - Autocomplete tokens are used for email, name and password fields.
 
-### 12.3 Seat selection
+### 12.3 Assignment clarity
 
-- The grid is a labelled group, not a canvas. Each seat is a button with an accessible name:
-  "Coach B, seat 05, available" / "selected" / "unavailable".
-- Arrow-key movement between seats, Space/Enter to toggle, Home/End to jump within a row, and a
-  visible focus ring. The list view is an equivalent path for screen-reader and switch users.
-- The legend is text, not colour alone. Selected and unavailable seats also differ by border,
-  icon or fill pattern.
-- Changing coach announces the coach name and available count.
-- The sticky summary announces selection changes politely, not on every keystroke.
+- Because there is no seat picker, the UI must not present anything that looks like one.
+- Assigned coach and seat labels are plain text, grouped per passenger, and read in the order the
+  server returns them.
+- When allocation fails, the announcement names the failure and the recovery action; it never
+  claims a specific seat was taken.
+- Colour is never the only signal for booking state or failed allocation.
 
 ### 12.4 Time, status and motion
 
@@ -1260,13 +1233,13 @@ Target: WCAG 2.1 AA (NFR-012 proposed; treat as the design bar unless rejected).
 | CSRF                   | Unsafe requests include the double-submit header via the API client; a CSRF failure is shown as a session/security error, not retried blindly.                                                                                                                                              |
 | Authorization          | Route guards and hidden nav are UX only. A 403/404 from the API always wins.                                                                                                                                                                                                                |
 | Another user's booking | Same generic 404 surface as a missing booking. Never show "this belongs to someone else".                                                                                                                                                                                                   |
-| PII in URLs            | Never. URLs carry trip/booking ids and station codes only. Passenger names, ID numbers and emails stay in the request body/draft.                                                                                                                                                           |
-| Draft storage          | Journey, class, seats and pre-booking form values may persist in `sessionStorage` for the tab. Passenger fields are cleared as soon as the booking is created; the booking id becomes the anchor. Cleared on confirmation, sign-out or expiry. No PII in `localStorage`, analytics or logs. |
-| ID number              | Mask in summaries after booking (for example `••••1234`); full value only in the editable pre-booking form.                                                                                                                                                                                 |
+| PII in URLs            | Never. URLs carry trip/booking ids and station codes only. Passenger names and emails stay in the request body/draft.                                                                                                                                                                        |
+| Draft storage          | Journey, class, traveller count, idempotency key and pre-booking form values may persist in `sessionStorage` for the tab. Passenger fields are cleared as soon as the booking is created; the booking id becomes the anchor. Cleared on confirmation, sign-out or expiry. No PII in `localStorage`, analytics or logs. |
+| Passenger PII          | Only full name and age per passenger are stored (ADR-0027); no ID numbers, gender, phone or saved profiles.                                                                                                                                                                                 |
 | Payment                | No card fields, no card storage, no gateway secrets in the web app. The browser leaves for SSLCOMMERZ.                                                                                                                                                                                      |
 | Error details          | Show safe messages and `requestId`; never show stack traces, SQL, gateway payloads or internal ids beyond booking/payment references.                                                                                                                                                       |
 | Admin data             | Admin screens never display passenger PII; the MVP has no all-bookings view.                                                                                                                                                                                                                |
-| Analytics              | If added later, no passenger names, emails, ID numbers, PNRs or free-text fields. Not in this design.                                                                                                                                                                                       |
+| Analytics              | If added later, no passenger names, emails, PNRs or free-text fields. Not in this design.                                                                                                                                                                                                   |
 | Open redirect          | `returnTo` accepts only internal relative paths; external URLs are dropped.                                                                                                                                                                                                                 |
 | Copy/share             | Copying a PNR is explicit; the app never auto-shares or puts a PNR in a social preview.                                                                                                                                                                                                     |
 
@@ -1283,18 +1256,18 @@ endpoint is invented here.
 | G1  | No `GET /admin/trains` or single-train read                                                        | Cannot list trains, discover ids for edit, or populate a train selector later             | Create-only flow; after `201`, offer "Set route now"; no fake list                          | Add admin train read endpoint(s)                      |
 | G2  | No `GET` for a train's active route                                                                | Cannot prefill the route editor after the create session                                  | Route creation immediately after train creation; otherwise blocked                          | Add route read                                        |
 | G3  | No `GET /admin/train-runs/{id}`                                                                    | No standalone run detail                                                                  | Drawer built from the list row; no edit/cancel                                              | Add run read if needed                                |
-| G4  | No run update/cancel/status endpoint                                                               | No schedule changes or cancellations                                                      | Do not show controls; operator handles outside the app                                      | D4/D15 + API                                          |
-| G5  | Seat map has no row/column/type/layout metadata; `seatType` is accepted on create but not returned | Cannot render a true coach map or window/aisle labels                                     | Ordered grid by coach and server order; list view; no layout claims                         | Add layout/type fields to seat DTO                    |
-| G6  | No fare administration or fare read surface                                                        | Admin cannot configure prices; run publish may not produce sellable fares                 | No fare fields; warn that fares are not managed here (D2)                                   | D2 + admin fare contract                              |
-| G7  | No cancellation/refund endpoints                                                                   | No cancel button, no refund status screen                                                 | View-only history; expired/confirmed copy; no dead buttons                                  | D4 + API                                              |
-| G8  | `CreateBookingRequest` accepts a seat set, not passenger→seat mapping                              | Cannot let a passenger choose which traveller gets which seat                             | Collect passengers separately; show server assignment after booking                         | Add mapping or accept server assignment as policy     |
+| G4  | No run update/cancel/status endpoint                                                               | No schedule changes; run cancellation only while unsold (ADR-0025)                         | Do not show controls; operator handles outside the app                                      | ADR-0025/D15 + API                                    |
+| G5  | Assigned seats carry no row/column/type/layout metadata                                            | Cannot render a coach map; the UI must not imply window/aisle detail                      | Show coach code + seat label as returned; no map, no layout claims                          | Not needed for MVP; add layout fields if a map returns (ADR-0026) |
+| G6  | No fare administration or fare read surface                                                        | Admin cannot configure prices; run publish may not produce sellable fares                 | No fare fields; warn that trips need fare rows (ADR-0024)                                  | Q11 + admin fare contract                             |
+| G7  | No cancellation/refund endpoints                                                                   | No cancel button, no refund status screen                                                 | View-only history; expired/confirmed copy; no dead buttons                                  | Out of MVP (ADR-0025)                                 |
+| G8  | No passenger→seat mapping in the contract                                                          | A passenger cannot choose or be told which seat belongs to which traveller in advance       | Server assigns; the confirmation lists passenger and seat together                          | Accepted: automatic assignment (ADR-0026)             |
 | G9  | Payment return URL/reference is decided by Q5/A15                                                  | The return page cannot know which booking to check if the gateway returns no reference    | Prefer `/bookings/{id}/return`; do not build a success-query page; mark blocked             | Q5/A15 + server-configured return URL                 |
 | G10 | No ticket artifact/QR and no PNR-only lookup                                                       | Cannot offer a downloadable ticket or guest lookup                                        | Confirmation shows PNR/itinerary; print is not called a valid ticket                        | Q17/D12                                               |
 | G11 | No admin all-bookings search                                                                       | No support/ops booking lookup                                                             | Admin sees own bookings only                                                                | Q11                                                   |
 | G12 | No payment history endpoint                                                                        | Only `latestPayment` is available on a booking                                            | Show the latest payment; no history table                                                   | Add read model if needed                              |
-| G13 | No hold extension endpoint                                                                         | A slow passenger cannot extend the hold                                                   | Show the deadline; at zero, re-fetch and restart                                            | D3/Q7 if extension is desired                         |
-| G14 | No profile update endpoint                                                                         | Account screen is read-only                                                               | Show email/name/role; no edit form                                                          | Q16                                                   |
-| G15 | No notification/delivery status                                                                    | Cannot promise "email sent"                                                               | No email claim; confirmation is in-app only                                                 | Q14/D18                                               |
+| G13 | No hold extension endpoint                                                                         | A slow passenger cannot extend the hold                                                   | Show the deadline; at zero, re-fetch and restart                                            | ADR-0025 (no extension)                               |
+| G14 | No account-deletion or email-change endpoint                                                       | Account screen cannot delete the account or change email                                  | Display name editable via `PATCH /me`; email read-only; no delete control                    | Deferred (ADR-0030; email needs Q27)                  |
+| G15 | No notification/delivery status                                                                    | Cannot promise "email sent"                                                               | No email claim; confirmation is in-app only                                                 | Out of MVP (ADR-0028)                                 |
 | G16 | No seat blocking/maintenance endpoint                                                              | Admin cannot block a seat                                                                 | No blocking UI                                                                              | D15                                                   |
 | G17 | Route stops expose offsets, not absolute intermediate timestamps                                   | Absolute intermediate clock times would require client arithmetic across the service date | Show endpoints as absolute times and intermediate stops as offsets; no computed clock times | Add absolute stop times, or approve offset arithmetic |
 
@@ -1304,7 +1277,8 @@ Additional contract observations that shape the UI:
   and the payment page offers no "edit" action.
 - A trip detail request requires `from` and `to`; all trip deep links must carry both. A bare
   `/trips/{id}` link is invalid.
-- The seat map requires `travelClassId`; the draft must retain the class chosen on the trip page.
+- The trip detail request already carries `travelClassId` selection as a draft value; the booking
+  request must send the class id returned by the trip endpoint.
 - There is no total count on list responses; the UI shows "Load more", never "1–20 of 143".
 - `SEAT_UNAVAILABLE` is a normal business outcome, not a crash; it has a dedicated recovery path.
 - Intermediate route stops carry offsets only; absolute stop times would need either API support
@@ -1319,26 +1293,26 @@ design intent, not approvals.
 
 | #   | Decision                                                              | Proposed default                                                                                      | Maps to            |
 | --- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------ |
-| U1  | Where the auth gate sits in the booking flow                          | After seat selection, before passenger details; draft preserved                                       | — (design default) |
-| U2  | Manual seat selection, automatic assignment, or both                  | Show manual selection and "Choose seats for me" behind a flag; do not ship both until D5              | Q13, D5, A5        |
-| U3  | Maximum travellers per booking                                        | UI stepper 1–6 provisional; server remains authoritative                                              | Q7, D8, A6         |
-| U4  | Hold TTL and sales cutoff copy                                        | Render only server `holdExpiresAt`; no invented duration                                              | Q7, D3             |
-| U5  | Required passenger fields, PII, retention                             | Full name required; age/gender/ID optional until D11                                                  | Q16, D11, A4       |
-| U6  | Fare breakdown, child fares, taxes, rounding                          | Show per-passenger fare and server total; no invented lines                                           | Q4, D2, A8         |
+| U1  | Where the auth gate sits in the booking flow                          | At the passenger-details step, before the hold is created; draft preserved                            | — (design default) |
+| U2  | Manual seat selection, automatic assignment, or both                  | ~~Open~~ Resolved: automatic assignment only; no seat picker (ADR-0026)                               | Q13 (resolved)     |
+| U3  | Maximum travellers per booking                                        | UI stepper 1–6; server remains authoritative                                                          | ADR-0025, A6       |
+| U4  | Hold TTL and sales cutoff copy                                        | Render only server `holdExpiresAt`; 15-min hold and 30-min cutoff are server policy (ADR-0025)         | ADR-0025           |
+| U5  | Required passenger fields, PII, retention                             | ~~Open~~ Field set resolved: full name + age only (ADR-0027); retention still Q16                      | Q16, A4            |
+| U6  | Fare breakdown, child fares, taxes, rounding                          | Show per-passenger fare with an adult/child label and the server total; no invented tax/fee lines      | ADR-0024, A8       |
 | U7  | Mixed-class bookings                                                  | One class per booking; do not offer mixed class                                                       | Q25, A7            |
-| U8  | Cancellation/refund UX                                                | No UI; view-only states                                                                               | Q7, D4, A9         |
+| U8  | Cancellation/refund UX                                                | No UI; view-only states; out of MVP (ADR-0025)                                                         | ADR-0025, A9       |
 | U9  | Ticket artifact, print validity, PNR-only lookup                      | In-app confirmation only; print labelled pending                                                      | Q17, D12, A11      |
-| U10 | Email/SMS confirmation                                                | No delivery promise; in-app confirmation                                                              | Q14, D18           |
-| U11 | Language and formatting                                               | English only, `en` locale, BDT/Asia/Dhaka; copy externalised                                          | Q15                |
+| U10 | Email/SMS confirmation                                                | No notifications in the MVP (ADR-0028); in-app confirmation only                                      | Q27 (auth email only) |
+| U11 | Language and formatting                                               | ~~Open~~ English only, `en-BD` formatting, BDT/Asia/Dhaka; copy externalised (ADR-0029)               | ADR-0029           |
 | U12 | Operator branding, legal copy, support contacts                       | Neutral "Railway" placeholder; no invented legal text                                                 | Q18                |
-| U13 | Email verification gate                                               | No wall until Q6/A3 decides; then gate before booking                                                 | Q6, A3             |
-| U14 | Session lifetime and mid-checkout expiry UX                           | Modal + sign-in + return to step; server decides session                                              | Q6, A2             |
+| U13 | Email verification gate                                               | Required before booking (ADR-0017); gate at booking start                                             | A3                 |
+| U14 | Session lifetime and mid-checkout expiry UX                           | 7-day rolling, refresh after 1 day (ADR-0017); modal + sign-in + return to step                       | A2                 |
 | U15 | Overnight/service-date presentation                                   | Show `+1 day` from API timestamps; do not split the run                                               | Q20, A17           |
-| U16 | Admin UI scope vs seed/API-only operations                            | Build only the pages supported by endpoints; mark the rest blocked                                    | Q11, Q24, A10      |
-| U17 | Rate-limit numbers and copy                                           | Use `Retry-After`; never publish invented numbers                                                     | Q23, A14           |
+| U16 | Admin UI scope vs seed/API-only operations                            | Build only the pages supported by endpoints; mark the rest blocked                                    | Q11, A10           |
+| U17 | Rate-limit numbers and copy                                           | Use `Retry-After`; never publish invented numbers                                                     | A14 (baseline ADR-0020) |
 | U18 | Payment return URL and reference                                      | Prefer booking-id return route; block until Q5/A15 confirms                                           | Q5, A15            |
-| U19 | Saved travellers / repeat booking                                     | Not in MVP; no "save passenger" control                                                               | Q16                |
-| U20 | Auth endpoint shape and BetterAuth error normalization                | Use the documented `/auth/*` paths; map library errors to the standard envelope where possible        | Q6, A1, A16        |
+| U19 | Saved travellers / repeat booking                                     | Not in MVP; no "save passenger" control                                                               | Q16 (resolved)     |
+| U20 | Auth endpoint shape and BetterAuth error normalization                | Use the documented `/auth/*` paths; map library errors to the standard envelope where possible        | A1, A16            |
 | U21 | Idempotency-key requirement and retention                             | Treat booking creation and payment initiation as requiring a key; assume 24 h retention until changed | D16, A12           |
 | U22 | Cursor pagination and no total counts                                 | Use `nextCursor` and "Load more"; do not show totals                                                  | A13                |
 | U23 | Late/duplicate capture: who acts, SLA, and what the passenger is told | Show "payment under review", no retry, and a reference; do not invent an SLA                          | Q19, D13           |
@@ -1354,8 +1328,8 @@ They complement, not replace, the API and domain tests.
 | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
 | UX-01 | Given a guest, when they enter the same origin and destination, then an inline error appears and no request is sent; the API also rejects it          | FR-034, AC-01.2     |
 | UX-02 | Given a sold-out class, when results render, then the class is visible and marked sold out, not omitted                                               | AC-01.3             |
-| UX-03 | Given a guest with selected seats, when they continue, then sign-in appears, the draft survives, and the seat map is revalidated                      | FR-040, U1          |
-| UX-04 | Given two users select the same seat, when the second creates the booking, then they see a seat-conflict recovery and no partial booking              | FR-045/046, AC-04.1 |
+| UX-03 | Given a guest on the trip page, when they continue, then sign-in appears, the draft survives, and the class and traveller count are preserved        | FR-040, U1          |
+| UX-04 | Given two users booking the last seats at the same time, then one succeeds, the other sees an allocation recovery, and there is no partial booking   | FR-045/046, AC-04.1 |
 | UX-05 | Given a double-click on "Reserve seats", then only one booking exists and the UI shows one payment page                                               | E12, D16            |
 | UX-06 | Given a payment whose IPN is delayed, when the return page loads, then it shows "still confirming" and later confirms without a second payment        | FR-058/059, AC-06.1 |
 | UX-07 | Given a crafted return URL with `status=success`, then no confirmation is shown unless the API reports `confirmed`                                    | AC-07.1             |
@@ -1366,7 +1340,7 @@ They complement, not replace, the API and domain tests.
 | UX-12 | Given a passenger opening `/admin`, then a 403 surface appears and no admin data is rendered                                                          | FR-001/003, AC-10.2 |
 | UX-13 | Given a `429`, then the form is preserved and a `Retry-After` countdown is shown                                                                      | A14                 |
 | UX-14 | Given a `503` during payment initiation, then retry uses the same idempotency key and the hold is not lost                                            | API guide §8        |
-| UX-15 | Given a 360 px viewport and keyboard only, then search, seat selection, passenger details and payment are completable                                 | NFR-012/013         |
+| UX-15 | Given a 360 px viewport and keyboard only, then search, passenger details and payment are completable                                                | NFR-012/013         |
 | UX-16 | Given a countdown crossing 2 minutes and 30 seconds, then the visual warning changes and the thresholds are announced without per-second noise        | NFR-012             |
 | UX-17 | Given a duplicate station code, then the admin form shows a field-level conflict and keeps the rest of the form                                       | FR-020              |
 | UX-18 | Given an unexpected `500`, then a safe message with `requestId` is shown; no stack trace or internal detail appears                                   | NFR-009             |
@@ -1379,7 +1353,7 @@ They complement, not replace, the API and domain tests.
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | FR-010…FR-018 (accounts)                           | `/sign-in`, `/sign-up`, `/auth/complete`, `/account`, auth gate                                                                                         |
 | FR-020…FR-025 (catalog/inventory admin)            | `/admin/stations`, `/admin/trains/new`, `/admin/trains/[id]/route`, `/admin/travel-classes`, `/admin/runs/new` (FR-025 may move admin to API/seed, Q11) |
-| FR-030…FR-034 (search/availability)                | `/`, `/search`, `/trips/[id]`, `/trips/[id]/seats`                                                                                                      |
+| FR-030…FR-034 (search/availability)                | `/`, `/search`, `/trips/[id]`                                                                                                                           |
 | FR-040…FR-050 (booking/hold/PNR), excluding FR-051 | `/checkout/[tripId]/passengers`, `/bookings/[id]/pay`, `/bookings/[id]/confirmation`                                                                    |
 | FR-055…FR-063 (payment), excluding FR-063          | `/bookings/[id]/pay`, `/bookings/[id]/return`, confirmation                                                                                             |
 | FR-070…FR-073 (post-booking)                       | `/bookings`, `/bookings/[id]`, confirmation (ticket artifact deferred)                                                                                  |
@@ -1396,12 +1370,12 @@ They complement, not replace, the API and domain tests.
 
 **Explicitly out of scope for this design:**
 
-- Cancellation, refunds, waitlist/RAC, quotas and no-show handling (Q7/D4).
+- Cancellation, refunds, waitlist/RAC, quotas and no-show handling (ADR-0025).
 - PDF/QR tickets, PNR-only lookup, wallet passes (Q17/D12).
 - Admin all-bookings search, reports, analytics dashboards (Q11).
-- Fare configuration, tax/fee breakdown, child fares (Q4/D2).
+- Fare configuration, tax/fee breakdown (ADR-0024; no taxes in MVP).
 - Seat blocking/maintenance, turnaround buffers, re-seating (D15).
-- Saved travellers, saved cards, loyalty, notifications and language switching (Q14/Q15/Q16).
+- Saved travellers, saved cards, loyalty, notifications and language switching (ADR-0028/ADR-0029/Q16).
 - Dark mode, native apps, offline booking.
 - React components, route handlers, data fetching code, tests or API changes. This document is
   design only.
@@ -1411,8 +1385,8 @@ They complement, not replace, the API and domain tests.
 1. Approve the experience and resolve U1, U2, U3, U5, U9, U12, U16, U18 and U20–U23.
 2. Decide whether the MVP admin experience is a UI or an API/seed flow (Q11/FR-025). If it is a
    UI, add the missing admin read endpoints (G1–G3) before building the screens.
-3. Decide whether a realistic coach map is required. If yes, add seat layout metadata (G5);
-   otherwise ship the ordered grid and list view described here.
+3. Coach maps and seat layout metadata are not part of the MVP (ADR-0026); revisit only if manual
+   seat selection is approved later.
 4. Confirm the payment return reference with SSLCOMMERZ (G9).
 5. Revisit §14 after each API change; remove gaps that close, and never add a screen that depends
    on an undocumented endpoint.

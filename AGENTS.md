@@ -11,11 +11,12 @@ Railway Ticket Booking System. Greenfield.
 Requirements: `docs/01-requirements.md` (draft, pending approval).
 Architecture: `docs/03-architecture.md` (draft, pending approval).
 
-**Current stage: 0 — foundation only.** The repository has two empty application roots,
-`frontend/` and `backend/`, each with a README placeholder. They are **independent npm
-projects**: each owns its `package.json`, lockfile, tsconfig and deployment. No application
-code, no package manifests, no database collections or migrations exist yet. Do not add them
-until a stage is explicitly requested.
+**Current stage: 1 — API skeleton & cross-cutting (in progress).** Both application roots are
+**independent npm projects** with committed scaffolds: `backend/` (Express + TypeScript) and
+`frontend/` (Next.js + shadcn). Stage 1 work is confined to `backend/`; the frontend scaffold
+exists early and is not stage 7 implementation. No database collections or migrations exist yet.
+The backend scaffold is not yet compliant with `docs/03-architecture.md` §5 — reconcile it before
+building features.
 
 ## Approved stack
 
@@ -31,11 +32,13 @@ until a stage is explicitly requested.
 | API docs | OpenAPI                                                      |
 | Shape    | Modular monolith API + separately deployable web app, 1 repo |
 | Packages | Independent npm project per app — no root workspace, no pnpm |
-| Deploy   | Two separate projects: frontend Vercel; backend host TBD (Q10)|
+| Deploy   | Two separate Vercel projects (`bom1`) on `*.vercel.app`; MongoDB Atlas M0 Mumbai for now (ADR-0022/0023) |
 
-> Validation: **Zod is not used** (user-directed 2026-12-03). The replacement validator/approach
-> is undecided — see Q26 in `docs/open-questions.md`. Do not add a validation dependency until
-> it is decided.
+> Cookies: `*.vercel.app` hostnames are cross-site, so the session cookie is
+> `SameSite=None; Secure` and CSRF protection is mandatory (ADR-0023).
+
+> Validation: **hand-written boundary validators, no validation library** (ADR-0015, user-directed
+> 2026-12-04). Zod and other schema libraries are not used. Do not add a validation dependency.
 
 ## Source of truth (highest first)
 
@@ -52,8 +55,8 @@ without an ADR.
 2. Business logic independent of HTTP controllers and framework types.
 3. Strict TypeScript. No `any` (use `unknown` + narrowing).
 4. Validate every external input at the boundary (HTTP body/query/params, webhooks, env config)
-   with the validator chosen in Q26; unknown fields are rejected.
-5. Authorization enforced on the server, inside the application layer.
+   with hand-written validators (ADR-0015); unknown fields are rejected.
+5. Authorization enforced on the server, inside the service layer.
 6. Database transactions for multi-document invariants.
 7. Duplicate and overlapping seat reservations must be impossible, not merely unlikely.
 8. Consistent naming and error conventions (`docs/conventions.md`).
@@ -67,15 +70,16 @@ decide it in code.
 
 ```
 module/
-  domain/          pure TypeScript: entities, value objects, invariants, domain errors
-  application/     use cases, ports, authorization, transaction boundaries
-  infrastructure/  MongoDB repositories (native driver), gateway clients, external adapters
-  http/            routers, request schemas/validators, presenters, status mapping
+  *.routes.ts      Express Router: paths and middleware wiring only
+  *.controller.ts  HTTP boundary: validate, call one service method, present the result
+  *.service.ts     business logic, authorization, transaction boundaries
+  *.model.ts       document/DTO types + MongoDB collection access
 ```
 
-Dependency rule: inward only. `domain` imports nothing from Express, MongoDB driver, any
-validation library or Node I/O. Controllers validate, call a use case, and map the result — no
-business logic. Middleware authenticates; use cases authorize.
+Dependency rule: `routes → controller → service → model`, no reverse imports. Controllers hold
+no business logic; services import no Express types; models hold no HTTP or business rules.
+Middleware authenticates; services authorize. Cross-module calls go through the other module's
+service, never its model (ADR-0011, ADR-0018).
 
 ## Work protocol
 
@@ -87,7 +91,7 @@ business logic. Middleware authenticates; use cases authorize.
 
 ## Definition of done (every implementation change)
 
-- Boundary validation at every external input (validator chosen in Q26); no `any`; strict
+- Boundary validation at every external input (hand-written, ADR-0015); no `any`; strict
   typecheck passes.
 - Authorization checked server-side for every protected operation.
 - Transactions used where a multi-document invariant spans collections.
@@ -102,9 +106,9 @@ Stage 0 has no runtime and no manifests. Each app is an independent npm project;
 `package.json` and `package-lock.json` are created when its stage starts (`docs/roadmap.md`).
 
 ```bash
-# stage 1+ (backend)
+# backend (stage 1, in progress)
 cd backend && npm install
 
-# stage 7+ (frontend)
+# frontend (scaffold only; stage 7 not started)
 cd frontend && npm install
 ```

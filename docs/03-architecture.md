@@ -1,12 +1,13 @@
 # 03. Architecture
 
-Status: **Proposed design.** It assumes ADR-0007 (direct browser→API), ADR-0009 (in-process
-jobs), ADR-0010 (no shared package) and ADR-0011 (module boundaries). ADR-0008 (OpenAPI from
-Zod) is withdrawn; OpenAPI authoring is reopened under Q3. Those ADRs are `Proposed`, not yet
-approved; if one is rejected, the sections it governs change.
+Status: **Proposed design.** It assumes ADR-0007 (direct browser→API), ADR-0010 (no shared
+package), ADR-0011 (module boundaries) and ADR-0021 (Vercel serverless). ADR-0007/0010/0011/0021
+are accepted, and MongoDB is Atlas M0 Mumbai for now (ADR-0022). ADR-0008 (OpenAPI from Zod) is
+withdrawn; the OpenAPI document is hand-written
+(ADR-0016) and validation is hand-written (ADR-0015).
 
-Scope: design only. No code, no schemas, no packages. Requirements are in
-`01-requirements.md`; domain rules in `02-domain-model.md`.
+Scope: design plus the stage 1 backend skeleton. No database collections or migrations yet.
+Requirements are in `01-requirements.md`; domain rules in `02-domain-model.md`.
 
 ---
 
@@ -16,12 +17,12 @@ Scope: design only. No code, no schemas, no packages. Requirements are in
 | ----------------------------- | ----------------------------------------------------------------------- |
 | No duplicate/overlapping seat sale (NFR-001) | Every claim writes unique `(TrainRun, Seat, segment)` keys in one transaction; availability is never authoritative |
 | Business logic independent of HTTP (rule 2) | Four-layer modules; controllers only validate, call, present            |
-| Server-side authorization (rule 5) | Every use case receives a `Principal` and checks ownership/role     |
+| Server-side authorization (rule 5) | Every service method receives a `Principal` and checks ownership/role |
 | Database transactions (rule 6, ADR-0005/0013) | Short transactions; overlap enforced by a unique key; no gateway calls inside a transaction |
 | Modular monolith (ADR-0001)   | One API deployment, seven modules, one-way dependencies                 |
 | Two deployables, minimal infra | Next.js + Express + MongoDB only; no queue, cache, or worker             |
 | Separate deployments          | Independent npm projects and deployment projects; no root workspace (ADR-0014) |
-| OpenAPI required (FR, NFR-014) | Validators and the contract cannot diverge; authoring approach is open (Q3) |
+| OpenAPI required (FR, NFR-014) | Hand-written spec; CI route parity and contract tests catch drift (ADR-0016) |
 
 ---
 
@@ -39,7 +40,6 @@ C4Context
     SystemDb(db, "MongoDB", "System of record: inventory, reservations, bookings, payments")
     System_Ext(gw, "SSLCOMMERZ", "Payment gateway and server-to-server notification (IPN)")
     System_Ext(google, "Google Identity", "OAuth 2.0 / OIDC sign-in")
-    System_Ext(mail, "Email provider", "Optional confirmations, pending Q14")
 
     Rel(passenger, web, "Uses", "HTTPS")
     Rel(admin, web, "Uses", "HTTPS")
@@ -48,7 +48,6 @@ C4Context
     Rel(api, gw, "Creates sessions, verifies, refunds", "HTTPS")
     Rel(gw, api, "Sends IPN", "HTTPS callback")
     Rel(api, google, "Authenticates users", "OIDC")
-    Rel(api, mail, "Sends notifications", "SMTP/API")
 ```
 
 Container labels: `web` is the `frontend/` app and `api` is the `backend/` API. These are C4
@@ -105,8 +104,8 @@ cache tier, no separate auth service (ADR-0009, §16).
 | Rendering, routing, UX           | Owns                                   | None                                           |
 | Session cookie transport         | Sends it; forwards it during SSR       | Sets/clears it (BetterAuth)                    |
 | Credential handling              | Never sees passwords or tokens         | Owns (BetterAuth)                              |
-| Input shape validation           | Client-side feedback only              | **Authoritative** boundary validation (Q26)    |
-| Authorization                    | Hides disallowed UI                    | **Enforces** on every use case                 |
+| Input shape validation           | Client-side feedback only              | **Authoritative** boundary validation (ADR-0015) |
+| Authorization                    | Hides disallowed UI                    | **Enforces** on every service operation         |
 | Price and totals                 | Displays API values                    | Computes and stores                            |
 | Availability                     | Displays API values                    | Computes from reservations                     |
 | Seat claims                      | Sends selection / passenger count      | Claims atomically                              |
@@ -126,7 +125,8 @@ Rules:
 
 ## 5. Backend modules
 
-Each module lives under `backend/src/modules/<module>/` and uses the four layers in §5.1.
+Each module lives under `backend/src/modules/<module>/` as flat `*.routes.ts`,
+`*.controller.ts`, `*.service.ts` and `*.model.ts` files (§5.1, ADR-0018).
 
 | Module     | Owns                                                                | Public surface                                                    | Depends on            |
 | ---------- | ------------------------------------------------------------------- | ----------------------------------------------------------------- | --------------------- |
@@ -134,9 +134,9 @@ Each module lives under `backend/src/modules/<module>/` and uses the four layers
 | `users`    | Account profile, role assignment                                    | Profile read/update; role lookup                                  | —                     |
 | `catalog`  | Stations, trains, routes (+stops), fare matrix                      | Catalog queries; admin CRUD; fare resolution                      | -                     |
 | `inventory`| TrainRuns, coaches, seats, seat blocks, **seat reservations**, availability | Availability query; claim / release / confirm claims; run admin CRUD | `catalog`             |
-| `booking`  | Bookings, passengers, PNR, booking state machine                    | Create, confirm, expire, cancel, owner reads                      | `catalog`, `inventory`|
+| `booking`  | Bookings, passengers, PNR, booking state machine                    | Create, confirm, expire, owner reads (cancellation is future)      | `catalog`, `inventory`|
 | `payment`  | Payment attempts, refunds, gateway adapter                          | Initiate, verify/IPN, refund; reconciliation queries               | `booking`             |
-| `admin`    | No data. Thin composition of admin use cases                        | Admin HTTP routes only                                            | `booking`, `inventory`, `catalog` |
+| `admin`    | No data. Thin composition of admin service methods                  | Admin HTTP routes only                                            | `booking`, `inventory`, `catalog` |
 
 ```mermaid
 flowchart TD
@@ -160,29 +160,31 @@ Rules (ADR-0011):
 
 - Each module owns its collections; no cross-module model/repository access.
 - Dependencies are one-way and acyclic. Nothing depends on `admin`.
-- Modules expose application services and read DTOs, never entities or repositories.
+- Modules expose services and read DTOs, never entities or models.
 - `inventory` owns seat reservations because contention is per seat; `booking` owns the
   commercial order and orchestrates state. This matches the separate consistency boundary in
   `02-domain-model.md` §2.
 - The shared kernel holds primitives only, never business rules.
 
-### 5.1 Layer responsibilities per module
+### 5.1 File responsibilities per module
 
-| Layer             | Contains                                                     | May import                        |
+| File              | Contains                                                     | May import                        |
 | ----------------- | ------------------------------------------------------------ | --------------------------------- |
-| `domain/`         | Entities, value objects, invariants, domain errors            | Its own module's domain + kernel  |
-| `application/`    | Use cases, ports, authorization, transaction boundaries       | `domain`, ports                   |
-| `infrastructure/` | MongoDB repositories (native driver), BetterAuth adapter, SSLCOMMERZ client, scheduler | `application`, `domain` |
-| `http/`           | Routers, request schemas/validators, presenters, middleware wiring | `application`                |
+| `*.routes.ts`     | Express `Router`: paths and middleware wiring only            | controller                        |
+| `*.controller.ts` | Boundary validation (ADR-0015), service call, status/presenter | service, validators, presenters   |
+| `*.service.ts`    | Business rules, authorization, transaction boundaries, model calls | model, shared, other modules' services |
+| `*.model.ts`      | Document/DTO types, MongoDB collection access, indexes         | shared db, `mongodb` driver       |
 
-`domain/` imports no Express, MongoDB driver, any validation library or Node I/O. Controllers contain no business logic.
+Dependency direction is `routes → controller → service → model`, with no reverse imports.
+Controllers hold no business logic; services import no Express types; models hold no HTTP or
+business rules. A "use case" is a service method (ADR-0018).
 
 ---
 
 ## 6. Communication and transactions
 
-- **Synchronous, in-process only.** A use case calls another module's public application service
-  with typed inputs. No event bus, mediator, or broker (ADR-0011).
+- **Synchronous, in-process only.** A service method (use case) calls another module's public
+  service with typed inputs. No event bus, mediator, or broker (ADR-0011).
 - **Cross-module invariants use one transaction context.** Booking creation passes the same
   unit-of-work to `inventory.claimSeats(...)` and commits booking + claims together. Participants
   never open nested transactions.
@@ -202,9 +204,9 @@ requestId + logger
 → security headers (helmet), CORS allowlist, body size limit
 → rate limit (auth, payment initiation)
 → session resolution (auth module) → Principal | anonymous
-→ route param/query/body validation (strict boundary schemas, Q26)
+→ route param/query/body validation (hand-written strict validators, ADR-0015)
 → CSRF check on unsafe methods (ADR-0007)
-→ use case (authorization + invariants + transaction)
+→ service (authorization + invariants + transaction)
 → presenter (DTO)
 → response
      ↘ any error → single error handler → documented envelope
@@ -230,8 +232,8 @@ Ordering notes:
 | Google          | Web redirects to API auth endpoint → BetterAuth → Google → callback at API → cookie        |
 | Sign-out        | Web calls API sign-out → session revoked → cookie cleared                                  |
 
-Account linking (same email via password and Google) is a policy decision (**Q6**); the default
-is *do not auto-link*, to avoid account takeover.
+Account linking is **disabled** (ADR-0017): the same email may exist as a password account and a
+Google account, and they are separate identities. Sign-up always creates a `passenger`.
 
 ### 8.2 Request authentication and authorization
 
@@ -250,7 +252,7 @@ sequenceDiagram
     BA->>DB: lookup session (indexed)
     DB-->>BA: session + userId
     BA-->>A: Principal { userId, roles }
-    A->>A: authorize use case (owner OR admin)
+    A->>A: authorize in service (owner OR admin)
     alt allowed
         A-->>W: 200 booking DTO
         W-->>B: rendered booking
@@ -262,22 +264,24 @@ sequenceDiagram
 
 Rules:
 
-- Middleware authenticates only. **Use cases authorize** (rule 5): role checks and ownership
+- Middleware authenticates only. **Services authorize** (rule 5): role checks and ownership
   checks are explicit, testable, and colocated with the operation.
 - Another user's booking is never disclosed: respond `404` (or `403` consistently) and log the
   attempt without PII.
-- There is no global "admin bypass" middleware; admin use cases are distinct operations.
+- There is no global "admin bypass" middleware; admin service operations are distinct operations.
 - Client-supplied roles, owners, prices and seat statuses are ignored.
-- CSRF: `Origin` validation plus a double-submit token on `POST`/`PUT`/`PATCH`/`DELETE`
-  (ADR-0007). Cookies are `HttpOnly`, `Secure`, `SameSite=Lax` on one registrable domain.
-- Session lifetime, refresh, and email verification remain **Q6**.
+- CSRF: `Origin` validation plus a double-submit token on `POST`/`PUT`/`PATCH`/`DELETE`. The
+  deployments are cross-site `*.vercel.app` hostnames, so cookies are `HttpOnly`, `Secure`,
+  `SameSite=None` and these CSRF controls are mandatory (ADR-0023).
+- Session: 7-day rolling, refreshed after 1 day; email verification is required before booking
+  (ADR-0017).
 
 ### 8.3 Authorization matrix (reference)
 
 | Operation                       | Anonymous | Passenger        | Administrator |
 | ------------------------------- | :-------: | :--------------: | :-----------: |
 | Search / availability           | yes       | yes              | yes           |
-| Create / pay / cancel own booking | no      | yes              | yes (own)     |
+| Create / pay own booking        | no        | yes              | yes (own)     |
 | Read another user's booking     | no        | no               | Q11           |
 | Catalog & inventory administration | no     | no               | yes           |
 | List all bookings               | no        | no               | Q11           |
@@ -290,9 +294,10 @@ One error model, one envelope (see `conventions.md`).
 
 | Category            | Source                              | HTTP | Log level | Client sees              |
 | ------------------- | ----------------------------------- | ---- | --------- | ------------------------ |
-| Validation          | Boundary schema validation (Q26)    | 400  | info      | `VALIDATION_FAILED` + details |
+| Validation          | Boundary validation (ADR-0015)      | 400  | info      | `VALIDATION_FAILED` + details |
 | Authentication      | Session missing/invalid             | 401  | info      | generic message          |
 | Authorization       | Use-case policy                     | 403  | warn      | generic message          |
+| Email unverified    | Booking/seat-hold policy            | 403  | info      | `EMAIL_NOT_VERIFIED`     |
 | Not found / hidden  | Repository or ownership check       | 404  | info      | generic message          |
 | State conflict      | Booking/payment invariants          | 409  | info      | `CONFLICT` / `SEAT_UNAVAILABLE` |
 | Payment failure     | Gateway/verification                | 402  | warn      | `PAYMENT_FAILED`         |
@@ -302,7 +307,7 @@ One error model, one envelope (see `conventions.md`).
 
 Rules:
 
-- Typed domain/application errors are mapped in exactly one place; controllers never catch.
+- Typed domain/service errors are mapped in exactly one place; controllers never catch.
 - Unknown errors are never rethrown to the client; stack traces, driver messages and gateway
   payloads stay in logs.
 - Validation details are field-level and safe to display; they never echo secrets.
@@ -369,8 +374,9 @@ sequenceDiagram
 
 Controls: amount compared server-side; verification required (never trust the redirect);
 idempotent by gateway transaction id; retries with bounded backoff for verification; timeouts
-without holding a transaction; unknown outcomes go to reconciliation (ADR-0009); refunds are
-initiated by the API, tracked separately, and never block seat release.
+without holding a transaction; unknown outcomes go to reconciliation via Cron (ADR-0021);
+payment-anomaly refunds are tracked separately and never block seat release. Customer-initiated
+refunds are out of the MVP (ADR-0025).
 
 ### 11.2 Google / BetterAuth
 
@@ -388,10 +394,11 @@ MongoDB runs as a replica set (ADR-0005/0013) so multi-document transactions exi
 Collections are created with `$jsonSchema` validators, and indexes/validators are applied by
 reviewed, versioned migration scripts; there is no schema auto-sync.
 
-### 11.4 Optional email
+### 11.4 Notifications
 
-If Q14 approves notifications, an adapter behind an application port, invoked post-commit.
-Failure to send never rolls back a booking; a missing confirmation is retried separately.
+Out of the MVP (ADR-0028): no booking or payment email/SMS, and no mailer in the booking or
+payment path. The confirmation is in-app only. BetterAuth's own verification/password-reset email
+delivery is a separate, still-open dependency (Q27) confined to the auth module.
 
 ---
 
@@ -399,8 +406,8 @@ Failure to send never rolls back a booking; a missing confirmation is retried se
 
 | Threat                          | Control                                                                 |
 | ------------------------------- | ----------------------------------------------------------------------- |
-| IDOR / cross-user access        | Ownership check in every booking use case; tests for `403`/`404`         |
-| Privilege escalation            | Roles server-side only; admin use cases separate; no client role input   |
+| IDOR / cross-user access        | Ownership check in every booking service method; tests for `403`/`404`   |
+| Privilege escalation            | Roles server-side only; admin service methods separate; no client role input |
 | CSRF                            | Same-site cookie + `Origin` check + double-submit token (ADR-0007)       |
 | XSS                             | React escaping; no raw HTML injection; CSP headers                       |
 | Injection                       | Strict boundary validation + driver query documents; `$`-prefixed keys and dotted paths rejected from input; no string-built filters |
@@ -408,9 +415,9 @@ Failure to send never rolls back a booking; a missing confirmation is retried se
 | Brute force / enumeration       | Rate limits on auth and payment; neutral registration/login responses    |
 | Secret leakage                  | Env-only secrets, validated at boot, never logged, never in repo         |
 | Sensitive error leakage         | Single error handler; internals logged, not returned                     |
-| PII exposure                    | Minimal fields, redacted logs, retention policy Q16                      |
+| PII exposure                    | Minimal fields (name + age), redacted logs, 3-year retention then anonymisation (ADR-0030) |
 | Transport                       | TLS everywhere; secure cookies; DB network restricted to the API         |
-| Admin bootstrap                 | Seeded/CLI-created, never self-service (Q24)                             |
+| Admin bootstrap                 | Manual `userRoles` insert by an operator (ADR-0019)                     |
 | Dependency risk                 | Lockfile, audit in CI, minimal dependency policy (rule 10)               |
 
 ---
@@ -440,8 +447,9 @@ Failure to send never rolls back a booking; a missing confirmation is retried se
 | Scheduler lease lost   | Another instance resumes idempotent jobs                              |
 | Duplicate IPN          | Idempotent no-op                                                      |
 
-**Known limits (need Q23):** expected peak concurrent bookings, searches per second, runs per
-day, index growth. Without these, NFR-006/007 targets cannot be validated.
+**Load baseline (ADR-0020):** ~100 concurrent users, ~10 searches/sec peak, ~20 runs/day,
+~100k bookings/year, under ~5 GB operational data in year one. NFR-006/007 are validated against
+this baseline; if a dimension is exceeded for a sustained period, revisit sizing.
 
 **Deliberately not done:** read replicas, caching layer, sharding, CQRS read models. Revisit
 only with measured need.
@@ -463,17 +471,17 @@ Browser │  web (SSR) │───────▶│   api        │──▶ 
 | Concern            | Decision                                                                    |
 | ------------------ | --------------------------------------------------------------------------- |
 | Environments       | `dev`, `staging`, `production`, separate databases and gateway credentials   |
-| Config             | Per-app env vars, validated at boot (Q26), fail fast                        |
+| Config             | Per-app env vars, validated at boot (hand-written, ADR-0015), fail fast    |
 | Secrets            | Platform secret store; never in repo; not shared between web and API         |
-| Cookies            | API host; `SameSite=Lax` requires one registrable domain (ADR-0007)          |
+| Cookies            | `SameSite=None; Secure`, host-only on the API `*.vercel.app` host; CSRF mandatory (ADR-0023) |
 | CORS               | Exactly one web origin per environment                                       |
 | Health             | `/health/live` and `/health/ready` (DB check)                                |
-| Jobs               | Started in-process with a DB lease (ADR-0009)                                |
+| Jobs               | Vercel Cron → authenticated internal endpoint; idempotent (ADR-0021)         |
 | Indexes/migrations | Explicit release step; no destructive auto-migration                        |
 | Logs               | stdout → platform log drain                                                 |
-| Shutdown           | Drain HTTP, finish/abort transactions, release job lease                     |
+| Shutdown           | No long-lived process; every write path idempotent (ADR-0021)                |
 | Repo/workspaces    | Independent npm projects; no root workspace or shared package (ADR-0010/0014) |
-| Platform           | Two independent deployments (ADR-0014) + managed MongoDB replica set; frontend Vercel, backend host **Q10** |
+| Platform           | Two Vercel projects (`bom1`) + Atlas M0 Mumbai; upgrade before payments (ADR-0022) |
 
 No Kubernetes, no service mesh, no API gateway.
 
@@ -500,14 +508,30 @@ No Kubernetes, no service mesh, no API gateway.
 | 0003 | Payments via SSLCOMMERZ                         | Accepted    |
 | 0004 | Authentication with BetterAuth                  | Accepted    |
 | 0005 | MongoDB transactions, replica set               | Re-adopted by 0013 |
-| 0007 | Browser → API directly, cookie auth + CSRF      | **Proposed** |
+| 0007 | Browser → API directly, cookie auth + CSRF      | Accepted (user-directed) |
 | 0008 | OpenAPI generated from Zod                      | Withdrawn (Zod rejected) |
-| 0009 | In-process background jobs, no queue            | **Proposed** |
-| 0010 | No shared package; generated API types          | **Proposed** |
-| 0011 | Module boundaries and communication             | **Proposed** |
+| 0009 | In-process background jobs, no queue            | Superseded by 0021 |
+| 0010 | No shared package; generated API types          | Accepted (user-directed) |
+| 0011 | Module boundaries and communication             | Accepted (user-directed) |
 | 0012 | PostgreSQL + Prisma replace MongoDB             | Superseded by 0013 |
 | 0013 | MongoDB, native driver, no ORM                  | Accepted (user-directed) |
 | 0014 | Independent app projects and deployments        | Accepted (user-directed) |
+| 0015 | Hand-written validation, no library              | Accepted (user-directed) |
+| 0016 | Hand-written OpenAPI document                    | Accepted (user-directed) |
+| 0017 | BetterAuth policy and separate identities        | Accepted (user-directed) |
+| 0018 | Flat module layout (routes/controller/service/model) | Accepted (user-directed) |
+| 0019 | Admin bootstrap via manual database edit            | Accepted (user-directed) |
+| 0020 | MVP load and data-volume baseline                    | Accepted (user-directed) |
+| 0021 | Vercel serverless backend; Cron jobs                 | Accepted (user-directed) |
+| 0022 | MongoDB Atlas free tier in Mumbai (temporary)        | Accepted (user-directed) |
+| 0023 | `*.vercel.app` domains; cross-site cookie + CSRF      | Accepted (user-directed) |
+| 0024 | Fare policy: stop-pair matrix, 50% child fare        | Accepted (user-directed) |
+| 0025 | Booking lifecycle: 15-min hold, 6 seats, no cancellation in MVP | Accepted (user-directed) |
+| 0026 | Automatic seat assignment only                       | Accepted (user-directed) |
+| 0027 | PNR format and minimum passenger fields               | Accepted (user-directed) |
+| 0028 | No customer notifications in the MVP                  | Accepted (user-directed) |
+| 0029 | English-only interface, i18n-ready                     | Accepted (user-directed) |
+| 0030 | PII retention, profile editing, no account deletion   | Accepted (user-directed) |
 
 ---
 
@@ -516,11 +540,11 @@ No Kubernetes, no service mesh, no API gateway.
 | Q    | Question                                                      | Affects                          |
 | ---- | ------------------------------------------------------------- | -------------------------------- |
 | Q1   | ~~Seat model~~ Resolved: segment-based (ADR-0002)             | `04-database-design.md` §7        |
-| Q6   | Session lifetime, cookie domain, account linking, verification | Auth flow                        |
-| Q10  | Deployment targets (frontend Vercel, backend host) and domain control | Cookie `SameSite`, CORS, URL configuration, ADR-0009 |
+| Q6   | ~~Session, linking, verification, cookie~~ Resolved (ADR-0017/0023) | Auth flow |
+| Q10  | ~~Deployment~~ Resolved: Vercel serverless + Atlas M0 Mumbai + `*.vercel.app` domains (ADR-0021/0022/0023) | None |
 | Q11  | Admin visibility and operational scope                        | `admin` module surface           |
-| Q14  | Notifications in MVP?                                         | External email integration        |
-| Q16  | Passenger PII, retention, deletion                            | Logging redaction, data model     |
+| Q14  | ~~Notifications~~ Resolved: none in the MVP (ADR-0028); auth email delivery is Q27 | Auth module only |
+| Q16  | ~~Passenger PII~~ Resolved: 3-year retention then anonymise; display name editable; no deletion (ADR-0030) | Logging redaction, data model     |
 | Q19  | Late/duplicate payment handling and SLA                       | Reconciliation job, `paymentReview` |
-| Q23  | Expected load and data volume                                 | Sizing, NFR validation            |
-| Q24  | Admin bootstrap and operational access                        | Deployment/seeding               |
+| Q23  | ~~Expected load~~ Resolved: small launch baseline (ADR-0020) | Sizing, NFR validation            |
+| Q24  | ~~Admin bootstrap~~ Resolved: manual `userRoles` insert (ADR-0019) | Deployment/seeding               |

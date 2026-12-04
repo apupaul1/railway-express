@@ -26,7 +26,7 @@ Next.js deployment. One repository.
 - Cross-module changes stay in one transaction and one deploy.
 - Module boundaries must be enforced by review and folder rules, not by the network.
 - Either deployable can scale independently; the API is the only owner of the database.
-- Shared code is a risk: no `packages/shared` until duplication is proven (open question Q12).
+- Shared code is a risk: no `packages/shared` (ADR-0010).
 
 ## Open follow-ups
 

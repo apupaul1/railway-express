@@ -53,7 +53,10 @@ branding (Q18)**.
 | View another user's booking               |  no   |    no     |   **TBC — Q11** |
 | Manage stations, trains, schedules, trips, inventory, fares | no | no | yes |
 | View all bookings / reports               |  no   |    no     |   **TBC — Q11** |
-| Cancel or refund a booking                |  no   | **TBC — Q7** | **TBC — Q7** |
+| Cancel or refund a booking                |  no   |    no     |    no     |
+
+Cancellation and refunds are **not in the MVP** (ADR-0025); payment-anomaly handling is separate
+(D13/Q19).
 
 Requirements:
 
@@ -85,12 +88,11 @@ Requirements:
 - Real-time train tracking, platform information, disruption alerts.
 - Card data storage of any kind; the gateway hosts payment entry.
 - Reporting/analytics dashboards **(confirm — Q11)**.
+- Customer cancellation, refunds, waitlists/RAC and seat quotas (ADR-0025).
 
 ### Deferred pending decision (not "out of scope")
 
-Cancellation and refunds (Q7), waitlist/RAC (Q7), quotas such as tatkal/ladies (Q7), seat
-selection by the passenger vs automatic assignment (Q13), email/SMS notifications (Q14),
-PDF/QR ticket artifact (Q17).
+Still open: PDF/QR ticket artifact (Q17); auth email delivery (Q27).
 
 ## 5. Functional requirements
 
@@ -99,13 +101,13 @@ PDF/QR ticket artifact (Q17).
 | ID     | Requirement                                                                 | Pri |
 | ------ | --------------------------------------------------------------------------- | --- |
 | FR-010 | A visitor MUST be able to register with email and password.                 | MUST |
-| FR-011 | Email verification policy MUST be defined; if required, unverified accounts cannot book. **(TBC — Q6)** | — |
+| FR-011 | Email verification is required before creating a booking or holding seats; unverified users may sign in to verify. **(ADR-0017)** | MUST |
 | FR-012 | A registered user MUST be able to sign in with email and password.          | MUST |
 | FR-013 | A visitor MUST be able to sign in with a Google account.                    | MUST |
 | FR-014 | A signed-in user MUST be able to sign out, ending the session.              | MUST |
-| FR-015 | Sessions MUST expire; the lifetime and refresh policy are TBD. **(TBC — Q6)** | — |
+| FR-015 | Sessions MUST expire after 7 days of inactivity and refresh after 1 day; a password change revokes them. **(ADR-0017)** | MUST |
 | FR-016 | A passenger MUST be able to view their own profile. Editable fields are TBD. **(TBC — Q16)** | SHOULD |
-| FR-017 | Duplicate registration on an existing email MUST fail with a non-enumerating error. | MUST |
+| FR-017 | Duplicate registration for the same sign-in method MUST fail with a non-enumerating error. The same email under a different method creates a separate account. **(ADR-0017)** | MUST |
 | FR-018 | Sign-in and registration MUST be rate limited.                              | MUST |
 
 ### 5.2 Catalog and inventory administration
@@ -114,9 +116,9 @@ PDF/QR ticket artifact (Q17).
 | ------ | --------------------------------------------------------------------------- | --- |
 | FR-020 | An administrator MUST be able to create and edit stations and trains.       | MUST |
 | FR-021 | An administrator MUST be able to define a train's ordered route stops.      | MUST |
-| FR-022 | An administrator MUST be able to create a dated trip with coaches, seats and the applicable fare per class. | MUST |
+| FR-022 | An administrator MUST be able to create a dated trip with coaches and seats; sellable prices for it come from the train's fare matrix (ADR-0024). | MUST |
 | FR-023 | Repeated trips MUST be creatable without re-entering the same inventory; the recurrence model is TBD. **(TBC — Q8)** | SHOULD |
-| FR-024 | Fare rules (distance-based, class multipliers, child fares) MUST be defined before FR-022 can be completed. **(TBC — Q4)** | — |
+| FR-024 | Fare policy: stop-pair matrix per train and class, one through fare per journey, child 3–11 at 50% rounded to the nearest whole taka, no taxes or fees (ADR-0024). | MUST |
 | FR-025 | Administration MAY be an API/seed process instead of a UI in the MVP. **(TBC — Q11)** | MAY |
 
 ### 5.3 Search and availability
@@ -134,17 +136,17 @@ PDF/QR ticket artifact (Q17).
 | ID     | Requirement                                                                 | Pri |
 | ------ | --------------------------------------------------------------------------- | --- |
 | FR-040 | Creating a booking MUST require an authenticated passenger.                 | MUST |
-| FR-041 | A booking MUST record the journey (from/to), the passenger count and passenger details. Required passenger fields are TBD. **(TBC — Q16)** | MUST |
-| FR-042 | Seat selection by the passenger OR automatic assignment MUST be decided. **(TBC — Q13)** | — |
-| FR-043 | A booking MUST reject more than the permitted number of seats. Limit TBD. **(TBC — Q7)** | MUST |
+| FR-041 | A booking MUST record the journey (from/to), the passenger count and, per passenger, full name and age (3–120) only (ADR-0027). | MUST |
+| FR-042 | The server MUST assign seats automatically; passengers choose class and traveller count, not seat numbers (ADR-0026). | MUST |
+| FR-043 | A booking MUST reject more than six passengers/seats (ADR-0025). | MUST |
 | FR-044 | The same seat MUST NOT appear twice in one booking.                         | MUST |
 | FR-045 | A seat MUST NOT be reserved while another active reservation holds it for the same trip and any overlapping part of the journey. | MUST |
 | FR-046 | Under concurrent attempts for one seat, exactly one attempt MUST succeed; all others MUST receive `SEAT_UNAVAILABLE`. | MUST |
 | FR-047 | The price of a booking MUST be computed server-side; client-supplied prices MUST be ignored. | MUST |
-| FR-048 | A new booking MUST start as `pendingPayment` and hold its seats until paid or expired. Hold duration is TBD. **(TBC — Q7)** | MUST |
+| FR-048 | A new booking MUST start as `pendingPayment` and hold its seats for 15 minutes or until paid (ADR-0025). | MUST |
 | FR-049 | When a hold expires, its seats MUST become available again and the booking MUST become `expired`, automatically and reliably. | MUST |
-| FR-050 | A confirmed booking MUST have a unique, human-usable PNR. Format is TBD. **(TBC — Q9)** | MUST |
-| FR-051 | Cancellation, partial cancellation and refund behaviour MUST NOT be implemented before Q7 is answered. | — |
+| FR-050 | A confirmed booking MUST have a unique PNR: six characters from an unambiguous uppercase alphabet, issued at confirmation and never reused (ADR-0027). | MUST |
+| FR-051 | Customer cancellation, partial cancellation and refunds MUST NOT be implemented in the MVP (ADR-0025). Payment-anomaly refunds remain governed by D13/Q19. | — |
 
 ### 5.5 Payment
 
@@ -157,8 +159,8 @@ PDF/QR ticket artifact (Q17).
 | FR-059 | The gateway notification (IPN) MUST be authenticated and idempotent: replaying the same event MUST NOT create a second payment or confirmation. | MUST |
 | FR-060 | At most one successful payment MUST be recorded per booking; failed attempts MAY be retried. | MUST |
 | FR-061 | Card/bank credentials MUST NOT be stored by the system.                      | MUST |
-| FR-062 | Payment failure MUST leave the booking unpaid and MUST return the user to a retryable state; whether seats are released immediately is TBD. **(TBC — Q7)** | MUST |
-| FR-063 | Refunds MUST NOT be implemented before Q5/Q7 are answered.                    | — |
+| FR-062 | Payment failure MUST leave the booking unpaid and retryable until the 15-minute hold expires; seats are not released early (ADR-0025). | MUST |
+| FR-063 | Customer refunds MUST NOT be implemented in the MVP (ADR-0025); payment-anomaly refund handling remains open under Q5/Q19. | — |
 
 ### 5.6 Post-booking
 
@@ -167,7 +169,9 @@ PDF/QR ticket artifact (Q17).
 | FR-070 | A passenger MUST be able to list and open their own bookings with status, journey, seats and PNR. | MUST |
 | FR-071 | A passenger MUST NOT be able to read or modify another passenger's booking by guessing an id or PNR. | MUST |
 | FR-072 | A ticket artifact (PDF/QR) MAY be provided; scope is TBD. **(TBC — Q17)**     | MAY |
-| FR-073 | Notifications (email/SMS) MAY be sent on confirmation; scope is TBD. **(TBC — Q14)** | MAY |
+| FR-073 | No booking or payment notification (email/SMS) is sent in the MVP; confirmation is in-app only (ADR-0028). | — |
+| FR-074 | A signed-in passenger MUST be able to update a display name; email is read-only and no account deletion exists in the MVP (ADR-0030). | SHOULD |
+| FR-075 | Passenger PII MUST be anonymised 3 years after the travel date; unpaid expired holds MUST be purged after 90 days (ADR-0030). | MUST |
 
 ## 6. Non-functional requirements
 
@@ -175,18 +179,18 @@ PDF/QR ticket artifact (Q17).
 | ------- | --------------------------------------------------------------------------------------------- |
 | NFR-001 | **Inventory correctness:** zero overbookings and zero duplicate/overlapping reservations, proven by a concurrency test with parallel attempts. |
 | NFR-002 | **Authorization:** every protected operation is checked server-side; no endpoint trusts a client-supplied role, price or ownership. |
-| NFR-003 | **Input validation:** 100% of external inputs (HTTP, webhooks, env config) validated at the boundary with the chosen schema validator (Q26); unknown fields rejected. |
+| NFR-003 | **Input validation:** 100% of external inputs (HTTP, webhooks, env config) validated at the boundary with hand-written validators (ADR-0015); unknown fields rejected. |
 | NFR-004 | **Type safety:** strict TypeScript, no `any`, typecheck enforced in CI.                         |
 | NFR-005 | **Atomicity:** multi-document invariants (booking, payment confirmation) execute in a database transaction; no network calls inside a transaction. |
-| NFR-006 | **Search latency:** p95 ≤ 800 ms for trip search and ≤ 400 ms for availability, at the MVP load target *(proposed — confirm)*. |
-| NFR-007 | **Booking latency:** p95 ≤ 1.5 s for booking creation, excluding gateway round-trip *(proposed — confirm)*. |
+| NFR-006 | **Search latency:** p95 ≤ 800 ms for trip search and ≤ 400 ms for availability at the MVP load baseline (~100 concurrent users, ~10 searches/sec; ADR-0020). |
+| NFR-007 | **Booking latency:** p95 ≤ 1.5 s for booking creation, excluding gateway round-trip, at the MVP load baseline (ADR-0020). |
 | NFR-008 | **Availability:** 99.5% monthly for search and booking endpoints *(proposed — confirm)*.         |
 | NFR-009 | **Observability:** structured logs with request id; no secrets, tokens or full PII in logs; errors traceable end-to-end. |
 | NFR-010 | **Auditability:** payment events and booking state changes are recorded with timestamps sufficient to reconcile a dispute. |
-| NFR-011 | **Privacy:** collect only passenger data required to issue a ticket; retention/deletion policy TBD (Q16); no card data stored. |
+| NFR-011 | **Privacy:** collect only passenger data required to issue a ticket (name + age, ADR-0027); anonymise 3 years after travel and purge expired holds after 90 days (ADR-0030); no card data stored. |
 | NFR-012 | **Accessibility:** booking flow meets WCAG 2.1 AA *(proposed — confirm)*.                       |
 | NFR-013 | **Responsiveness:** usable on a 360 px-wide mobile viewport.                                   |
-| NFR-014 | **Documentation:** OpenAPI describes every public endpoint and is checked in CI; validation and docs cannot diverge *(mechanism TBC — Q3)*. |
+| NFR-014 | **Documentation:** OpenAPI describes every public endpoint and is checked in CI; validation and docs cannot diverge *(hand-written spec + CI route parity — ADR-0016)*. |
 | NFR-015 | **Test coverage of invariants:** automated tests exist for seat conflict, hold expiry, payment idempotency and cross-user access; database tests run against a real replica set. |
 | NFR-016 | **Maintainability:** module boundaries respected; no cross-module collection access; no `any`; no business logic in controllers. |
 | NFR-017 | **Configuration:** environment-based, validated at startup, fails fast; no secrets in the repository. |
@@ -255,8 +259,9 @@ ACs are testable and reference requirement IDs. All error codes follow
   disclosed (`403`/`404`).
 
 **US-10 — Admin sets up inventory** · FR-020…FR-024, FR-025
-- AC-10.1 Given an administrator, when they create a trip with coaches, seats and fares, then
-  the trip appears in search with the correct availability.
+- AC-10.1 Given an administrator, when they create a trip with coaches and seats and the train
+  has fare rows for the sellable stop pairs, then the trip appears in search with the correct
+  availability and prices.
 - AC-10.2 Given a passenger account, when it calls any admin operation, then `403 FORBIDDEN`
   is returned and nothing changes.
 
@@ -283,7 +288,7 @@ Goals are **proposed** and require owner confirmation.
 | C-02  | Single payment gateway (SSLCOMMERZ); currency BDT; no alternative gateway in MVP.              |
 | C-03  | Core inventory invariants are enforced by MongoDB unique keys and multi-document transactions; there is no ORM, so repositories map documents explicitly and versioned scripts create indexes and validators. |
 | C-04  | MongoDB runs as a replica set, required for transactions (ADR-0013, re-adopting ADR-0005).       |
-| C-05  | MVP excludes cancellation/refund until Q7 is answered; adding them later must not require a redesign of the booking model. |
+| C-05  | MVP excludes customer cancellation/refund, waitlists/RAC and quotas (ADR-0025); adding them later must not require a redesign of the booking model. |
 | C-06  | Team size and delivery deadline are not yet stated — required for scope negotiation.            |
 | C-07  | Legal/regulatory constraints (passenger data, receipts, taxes) are not yet identified.          |
 
@@ -301,17 +306,17 @@ Goals are **proposed** and require owner confirmation.
 | ID  | Ambiguity                                             | Affects                     | Blocks              |
 | --- | ----------------------------------------------------- | --------------------------- | ------------------- |
 | Q1  | ~~Whole-trip vs segment-based seat sales~~ **Resolved: segment-based (ADR-0002)** | FR-033, FR-045 | Implemented in `04-database-design.md` |
-| Q4  | Fare rules                                            | FR-022, FR-024, FR-047      | Booking, payment    |
+| Q4  | ~~Fare rules~~ **Resolved: stop-pair matrix, through fare, 50% child fare (ADR-0024)** | FR-022, FR-024, FR-047 | Booking, payment |
 | Q5  | SSLCOMMERZ integration specifics (IPN, refunds, URLs) | FR-055…FR-063               | Stage 6             |
-| Q6  | Auth details (verification, cookie domain, sessions)  | FR-011, FR-015, FR-002      | Stages 1–2, 7       |
-| Q7  | Hold TTL, seat limit, cancellation/refund, waitlist   | FR-043, FR-048, FR-051, FR-062 | Booking, payment |
+| Q6  | ~~Auth details~~ **Resolved: verification, sessions, separate identities (ADR-0017); cross-site cookie + CSRF (ADR-0023)** | FR-011, FR-015, FR-002 | Stages 1–2, 7 |
+| Q7  | ~~Booking lifecycle~~ **Resolved: 15-min hold, max 6 seats, 30-min sales cutoff, no cancellation/refund/waitlist/RAC/quotas in MVP (ADR-0025)** | FR-043, FR-048, FR-051, FR-062 | Booking, payment |
 | Q8  | Recurring schedule vs materialized trips              | FR-023                     | Admin, search       |
-| Q9  | PNR format and generation                             | FR-050                     | Booking             |
+| Q9  | ~~PNR format and generation~~ **Resolved: 6-char unambiguous alphabet; name + age only (ADR-0027)** | FR-041, FR-050                     | Booking             |
 | Q11 | Admin scope and visibility                            | FR-025, US-11, role matrix  | Stage 3             |
-| Q13 | Passenger seat selection vs auto-assignment           | FR-042                     | Booking UX/API      |
-| Q14 | Notifications (email/SMS) in MVP?                     | FR-073                     | Stage 6–7           |
-| Q15 | Language/localization (English only?)                 | All UI text                 | Stage 7             |
-| Q16 | Passenger PII fields, retention, account deletion     | FR-016, FR-041, NFR-011     | Booking, privacy    |
+| Q13 | ~~Passenger seat selection vs auto-assignment~~ **Resolved: automatic assignment only (ADR-0026)** | FR-042                     | Booking UX/API      |
+| Q14 | ~~Notifications~~ **Resolved: none in the MVP (ADR-0028)**; auth email delivery is Q27 | FR-073                     | Stage 6–7           |
+| Q15 | ~~Language/localization~~ **Resolved: English only, i18n-ready (ADR-0029)** | All UI text                 | Stage 7             |
+| Q16 | ~~PII, retention, profile, deletion~~ **Resolved: 3-year retention then anonymise; display name editable; no deletion (ADR-0030)** | FR-016, FR-041, FR-074, FR-075, NFR-011 | Booking, privacy    |
 | Q17 | Ticket artifact (PDF/QR) and lookup by PNR            | FR-072, US-11               | Post-booking        |
 | Q18 | Operator identity/branding, single-tenant confirmation | A1, UI copy                 | Stage 7             |
 

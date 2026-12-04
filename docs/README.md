@@ -8,7 +8,7 @@ Read in this order:
 | `02-domain-model.md`  | Entities, lifecycles, segment availability, invariants        | Draft             |
 | `03-architecture.md`  | Containers, modules, auth flow, errors/logging, integrations  | Draft for approval |
 | `04-database-design.md` | MongoDB collections, indexes, validators, transaction model, seat-conflict mechanism | Draft for approval |
-| `05-api-specification.yaml` | OpenAPI 3.1 contract for the MVP                        | Draft for approval |
+| `05-api-specification.yaml` | OpenAPI 3.1 contract for the MVP (hand-written; moves to `backend/openapi/` at stage 1) | Draft for approval |
 | `05-api-guide.md`     | API conventions, authz, errors, idempotency, decisions        | Draft for approval |
 | `06-ui-ux.md`         | Passenger/admin journeys, routes, wireframes, states, responsive UX | Draft for approval |
 | `architecture.md`     | Stage 0 notes — **superseded by `03-architecture.md`**         | Superseded        |
@@ -21,16 +21,16 @@ Read in this order:
 ## Repository layout
 
 ```
-frontend/            Next.js web app — independent npm project (stage 7)
-backend/             Express API — independent npm project (stage 1)
+frontend/            Next.js web app — independent npm project (stage 7; scaffold exists early)
+backend/             Express API — independent npm project (stage 1, in progress)
 docs/                source of truth: requirements, design, contracts, ADRs
 tsconfig.base.json   reference compiler settings; each app owns its final tsconfig
 ```
 
 `frontend/` and `backend/` are managed and deployed separately (ADR-0014): each has its own
 `package.json`, lockfile, tsconfig and environment. There is no root workspace or shared
-package. At stage 0 the application roots contain only a README; there are no package
-manifests, code, collections or migrations.
+package. Stage 1 is in progress in `backend/`; the `frontend/` scaffold exists early but stage 7
+is not started. No database collections or migrations exist yet.
 
 ## Rules for these docs
 

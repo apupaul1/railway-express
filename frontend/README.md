@@ -1,7 +1,7 @@
 # frontend
 
-Status: **Stage 0 placeholder.** No application code or package manifest exists yet. The web app
-is built in stage 7 (`docs/roadmap.md`).
+Status: **Scaffold only — stage 7 not started.** A Next.js project skeleton exists (created
+early); no feature work has begun. The web app is built in stage 7 (`docs/roadmap.md`).
 
 Next.js + TypeScript web app for the Railway Ticket Booking System, using shadcn/ui and Tailwind
 CSS. It calls the API in `../backend` directly (ADR-0007) and consumes types generated from the
@@ -13,7 +13,10 @@ deployment. Install with `npm install` inside this directory.
 ## Deployment
 
 Deployed as its own Vercel project with `frontend/` as the Root Directory, its own environment
-variables and domain. The API is deployed separately; the backend host is undecided (Q10).
+variables and its own `*.vercel.app` hostname (ADR-0023). The API is deployed separately as
+another Vercel project. Because the two hostnames are cross-site, API calls use
+`credentials: "include"` and unsafe requests send the CSRF token; the session cookie is
+`SameSite=None; Secure` (ADR-0023).
 
 ## Stack
 

@@ -14,8 +14,8 @@ cluster); a standalone `mongod` cannot run them.
 
 - MongoDB is always run as a replica set: Atlas in deployed environments, a single-node replica
   set locally (`--replSet rs0` + `rs.initiate()`).
-- Transactions are opened in the application layer via a `UnitOfWork` port; adapters implement
-  `withTransaction`.
+- Transactions are opened in the service layer via a transaction context; models call
+  `withTransaction` (internal layout per ADR-0018).
 - Retry on `TransientTransactionError` / `UnknownTransactionCommitResult` with a bounded retry
   policy; never retry business rejections.
 - Single-document writes do not use transactions.

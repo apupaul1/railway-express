@@ -1,6 +1,6 @@
 # 0010. No shared package; the web consumes generated API types
 
-- Status: **Proposed — needs user sign-off.** Resolves Q12.
+- Status: **Accepted — user-directed 2026-12-04.** Resolves Q12.
 - Date: 2026-12-03
 
 ## Context
@@ -10,8 +10,8 @@ their release cycles and can leak server concepts into browser bundles.
 
 ## Decision
 
-- `frontend` and `backend` are independent packages. No `packages/shared` in the MVP.
-- The contract between them is HTTP plus the generated OpenAPI document (ADR-0008).
+- `frontend` and `backend` are independent projects (ADR-0014). No `packages/shared` in the MVP.
+- The contract between them is HTTP plus the hand-written OpenAPI document (ADR-0016).
 - The web app uses types generated from that document; it does not import API schemas.
 - Server-only concepts (entities, repositories, policies, fares) never reach the browser.
 - A change that breaks the contract is caught at generation/typecheck time in CI, not at runtime.

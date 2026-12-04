@@ -2,12 +2,13 @@
 
 Status: **proposed**, not approved. Stages are sequential; do not start a stage before the
 previous one's exit criteria are met and the stage is requested. ADR-0002 (seat model) may
-reorder stages 3–5.
+reorder stages 3–5. Stage 0 docs are still pending approval; stage 1 has been requested and is
+in progress in `backend/`.
 
 | # | Stage                              | Goal                                                                 | Exit criteria                                                        |
 | - | ---------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | 0 | Foundation                         | AGENTS.md, docs, independent `frontend/` + `backend/` roots            | Docs reviewed; open questions acknowledged                           |
-| 1 | API skeleton & cross-cutting       | `backend/` (independent npm project): bootstrap, env validation (Q26), error envelope, request context, health, test harness, OpenAPI skeleton | Boots locally; `/health`; one sample module with unit + integration tests; OpenAPI served; startup fails on bad env |
+| 1 | API skeleton & cross-cutting       | `backend/` (independent npm project): bootstrap, env validation (hand-written, ADR-0015), error envelope, request context, health, test harness, OpenAPI skeleton, Vercel serverless entry | Boots locally and exports a Vercel handler; `/health`; one sample module with unit + integration tests; OpenAPI served; startup fails on bad env |
 | 2 | Auth & users                       | BetterAuth (email+password, Google), session resolution, roles, authorization helper | Register/login/logout via API; passenger vs admin enforced by test |
 | 3 | Catalog & inventory                | Stations, trains, routes, schedules, trips, coaches, seats + admin creation | Admin can create a trip with seats; queries return consistent inventory |
 | 4 | Search & availability              | Trip search by stop pair/date; availability per class                 | Availability matches reservations; no client-trusted counts          |

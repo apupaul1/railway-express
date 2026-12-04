@@ -4,18 +4,18 @@ Status: **Draft for approval.** Design only; no endpoint is implemented.
 
 Sources: `01-requirements.md` (FR/NFR), `02-domain-model.md` (lifecycles, invariants),
 `03-architecture.md` (modules, auth, errors, idempotency), `04-database-design.md` (segment
-model, statuses), ADR-0002/0007/0012. ADR-0008 is withdrawn (Zod rejected).
+model, statuses), ADR-0002/0007/0013. Validation and the OpenAPI document are hand-written
+(ADR-0015/0016); ADR-0008 is withdrawn.
 
-The machine-readable contract is `05-api-specification.yaml` (OpenAPI 3.1, validated). OpenAPI
-authoring is open under Q3: the running API may serve this reviewed baseline or generate an
-equivalent document from the chosen request schemas. A CI diff check is required once the API
-exists.
+The machine-readable contract is `05-api-specification.yaml` (OpenAPI 3.1, validated). It is
+hand-written and is the single source of truth (ADR-0016); the API serves it read-only and never
+generates it. A CI route-parity check and contract tests are required once the API exists.
 
 ---
 
 ## 1. Scope
 
-In scope: authentication surface, identity, public catalog, trip search, seat map, booking,
+In scope: authentication surface, identity, public catalog, trip search, booking,
 payment, admin catalog/inventory, health.
 
 Out of scope for this contract: cancellation, refunds, tickets/QR, admin booking search, seat
@@ -51,8 +51,9 @@ There is no generic `{ data, meta }` envelope, to keep one representation per re
 ### 3.1 Session model
 
 - BetterAuth owns credentials, OAuth and sessions; the API sets the session cookie.
-- Cookie: `HttpOnly`, `Secure`, `SameSite=Lax`, scoped to the API host; web and API are
-  subdomains of one registrable domain (ADR-0007).
+- Cookie: `HttpOnly`, `Secure`, `SameSite=None`, host-only on the API host. Web and API use
+  separate `*.vercel.app` hostnames, so the cookie is cross-site and CSRF protection is mandatory
+  (ADR-0023). If custom subdomains are adopted, the cookie becomes `SameSite=Lax`.
 - Browser calls the API directly with `credentials: "include"`.
 - Next.js SSR forwards the incoming cookie; it holds no service credentials.
 - No bearer tokens in `localStorage`.
@@ -96,7 +97,7 @@ source of roles.
 
 Rules:
 
-- Ownership is checked in the use case, not in the route.
+- Ownership is checked in the service method, not in the route.
 - Another user's booking or payment returns **404**, not 403, to avoid disclosing existence.
 - `403` means the caller is authenticated but lacks the role.
 - Admin read access to other users' bookings is **not** in the MVP (Q11); `GET /bookings/{id}`
@@ -115,11 +116,11 @@ Rules:
 | Auth     | GET    | `/api/v1/auth/callback/google`          | public    | OAuth callback (provider-facing) |
 | Auth     | POST   | `/api/v1/auth/sign-out`                 | passenger | End session |
 | Users    | GET    | `/api/v1/me`                            | passenger | Identity and roles |
+| Users    | PATCH  | `/api/v1/me`                            | passenger | Update display name only (ADR-0030) |
 | Catalog  | GET    | `/api/v1/stations`                      | public    | Search stations |
 | Catalog  | GET    | `/api/v1/travel-classes`                | public    | List classes (unpaginated) |
 | Trips    | GET    | `/api/v1/trips`                         | public    | Search trips for a journey/date |
 | Trips    | GET    | `/api/v1/trips/{tripId}`                | public    | Trip detail for a journey |
-| Trips    | GET    | `/api/v1/trips/{tripId}/seat-map`       | public    | Seat-level availability |
 | Bookings | POST   | `/api/v1/bookings`                      | passenger | Create a hold |
 | Bookings | GET    | `/api/v1/bookings`                      | passenger | List own bookings |
 | Bookings | GET    | `/api/v1/bookings/{bookingId}`          | passenger | Own booking detail |
@@ -138,8 +139,9 @@ Rules:
 | Ops      | GET    | `/health/ready`                         | public    | Readiness (DB check) |
 
 Intentional absences: no duplicate search endpoint per class, no separate availability endpoint
-(the seat map is it), no `GET /users/{id}`, no payment list endpoint (the booking carries
-`latestPayment`).
+(trip detail carries class counts and fares), no seat-map endpoint (seats are assigned
+automatically, ADR-0026), no `GET /users/{id}`, no payment list endpoint (the booking carries
+`latestPayment`), no account-deletion or email-change endpoint (ADR-0030).
 
 ---
 
@@ -147,7 +149,7 @@ Intentional absences: no duplicate search endpoint per class, no separate availa
 
 ### 5.1 Validation
 
-- Validate at the boundary with the validator chosen in Q26; strict objects; unknown fields rejected.
+- Validate at the boundary with hand-written validators (ADR-0015); whitelist known keys and reject unknown fields.
 - Path/query ids are UUIDs; malformed ids are `400`, not `404`.
 - `from = to`, `toStopSeq <= fromStopSeq`, unknown class or station → `400 VALIDATION_FAILED`.
 - Body size limit applies to all routes; admin run creation with many seats is still bounded.
@@ -196,10 +198,7 @@ Every error uses the envelope from `conventions.md`:
 {
   "error": {
     "code": "SEAT_UNAVAILABLE",
-    "message": "One or more selected seats are no longer available",
-    "details": [
-      { "path": "seats[0]", "message": "Reserved for an overlapping journey" }
-    ],
+    "message": "Seats could not be allocated on this trip; try again",
     "requestId": "01J0REQ0000000000000000000"
   }
 }
@@ -210,9 +209,11 @@ Every error uses the envelope from `conventions.md`:
 | `VALIDATION_FAILED` | 400  | Boundary validation rejection, malformed id, unknown field |
 | `UNAUTHENTICATED`   | 401  | Missing/expired session or bad credentials              |
 | `FORBIDDEN`         | 403  | Authenticated, wrong role                               |
+| `EMAIL_NOT_VERIFIED`| 403  | Signed in, email not verified (ADR-0017)                |
 | `NOT_FOUND`         | 404  | Absent resource, or not visible to this caller           |
 | `CONFLICT`          | 409  | State conflict, duplicate unique value, idempotency reuse |
 | `SEAT_UNAVAILABLE`  | 409  | Overlapping/duplicate seat claim                         |
+| `FARE_UNAVAILABLE`  | 409  | No single applicable fare row for the journey (ADR-0024) |
 | `PAYMENT_FAILED`    | 402  | Definitive gateway decline or verification failure       |
 | `RATE_LIMITED`      | 429  | Throttled (includes `Retry-After`)                       |
 | `INTERNAL`          | 500  | Unexpected; details logged only                          |
@@ -262,7 +263,8 @@ returns `200` without a second confirmation or payment.
 
 | Situation                                  | Response | Client action |
 | ------------------------------------------ | -------- | ------------- |
-| A requested seat is taken concurrently      | `409 SEAT_UNAVAILABLE` | Re-fetch the seat map; do not blindly retry the same seats |
+| Seats cannot be allocated (contention)      | `409 SEAT_UNAVAILABLE` | Re-read availability; start a new booking attempt |
+| No fare row for the journey/date           | `409 FARE_UNAVAILABLE` | Treat the journey as not sellable; do not retry |
 | Booking already confirmed or expired        | `409 CONFLICT` | Re-read the booking; start a new one if needed |
 | A second payment is started after success   | `409 CONFLICT` | Show the confirmed booking; no retry |
 | Gateway session creation fails transiently  | `503 INTERNAL` | Retry with the **same** idempotency key |
@@ -274,8 +276,8 @@ Guarantees:
 - Seat claims are all-or-nothing; there is no partial booking.
 - `holdExpiresAt` is authoritative. Payment after expiry must not be treated as success by the
   client; the server resolves it as `payment_review` + refund obligation.
-- `SEAT_UNAVAILABLE` is a business outcome, not a validation error; never auto-retried with the
-  same seats.
+- `SEAT_UNAVAILABLE` is a business outcome, not a validation error; the server has already retried
+  allocation internally and stopped after its bounded attempts.
 - Mutations are safe to retry only with the documented idempotency key.
 
 ### 8.1 Booking → payment flow
@@ -315,7 +317,7 @@ The redirect result page is UI only; it never confirms a booking.
 | `pending_payment`| Seats held; pay before `holdExpiresAt`                     | no       |
 | `confirmed`      | Paid, seats confirmed, `pnr` present                       | no       |
 | `expired`        | Hold lapsed; create a new booking                          | yes      |
-| `cancelled`      | Released (not creatable in the MVP; D4)                    | yes      |
+| `cancelled`      | Released; not reachable in the MVP (ADR-0025)             | yes      |
 | `completed`      | Travel finished                                            | yes      |
 | `payment_review` | Money captured but confirmation unresolved; support needed  | no       |
 
@@ -328,8 +330,8 @@ was received.
 ### 9.3 Reservation
 
 `held` and `confirmed` block the seat interval. `released` and `expired` do not. `blocked`
-exists in storage but is **not exposed** in API responses; the seat map simply marks the seat
-unavailable.
+exists in storage but is **not exposed** in API responses; the seat is simply unavailable to
+auto-assignment.
 
 ---
 
@@ -337,7 +339,8 @@ unavailable.
 
 - Limits apply per IP and per account: auth, booking creation, payment initiation, IPN.
 - `429` includes `Retry-After`; clients must not retry in parallel.
-- Limits are not published as numbers yet (Q23); they must be documented before launch.
+- Per-endpoint limits are still open (A14); the load baseline is ADR-0020. Limits must be
+  documented before launch.
 - Path versioning: `/api/v1`. Additive changes (new optional fields, new endpoints) do not bump
   the version; breaking changes do, with an overlap period and `Deprecation`/`Sunset` headers.
 
@@ -360,13 +363,13 @@ unavailable.
 
 | Capability                         | Blocked by | Note |
 | ---------------------------------- | ---------- | ---- |
-| `POST /bookings/{id}/cancel`       | D4         | State exists; policy undecided |
-| `POST /payments/{id}/refunds`      | D4, D5     | Refund tables exist; policy undecided |
+| `POST /bookings/{id}/cancel`       | ADR-0025   | Out of MVP; state exists for a future feature |
+| `POST /payments/{id}/refunds`      | ADR-0025   | Out of MVP; tables retained for payment anomalies |
 | `GET /tickets/{pnr}` / QR/PDF      | D12        | D12 also decides unauthenticated lookup |
 | `GET /admin/bookings`              | Q11        | Admin visibility not approved |
 | `POST /admin/train-runs/{id}/seats/{seatId}/block` | D15 | Seat blocking exists in the schema only |
-| Fare administration endpoints      | D2         | Fare policy undecided; amounts are still returned |
-| Notification preferences           | Q14        | No API surface in the MVP |
+| Fare administration endpoints      | Q11        | Policy decided (ADR-0024); admin surface still Q11 |
+| Notification preferences           | ADR-0028   | No notifications in the MVP |
 | Booking idempotency key management | D16        | Current design requires a key (proposed) |
 
 ---
@@ -375,22 +378,22 @@ unavailable.
 
 | #   | Decision                                                              | Blocks / affects            | Maps to |
 | --- | --------------------------------------------------------------------- | --------------------------- | ------- |
-| A1  | Auth endpoints: native BetterAuth paths vs thin wrapper routes         | Auth paths and payloads     | Q6 |
-| A2  | Session cookie name, domain and lifetime                              | Cookie config, CORS          | Q6, Q10 |
-| A3  | Email verification before booking?                                     | Sign-up → booking flow       | Q6 |
-| A4  | Required passenger fields and PII handling                            | `PassengerInput`, `Passenger` | D11 |
-| A5  | Is seat selection optional (server auto-assign) or required?           | `CreateBookingRequest.seats` | D5 |
-| A6  | Maximum seats per booking                                             | Validation bound             | D8 |
+| A1  | Auth endpoints: native BetterAuth paths vs thin wrapper routes         | Auth paths and payloads     | Open (not covered by ADR-0017) |
+| A2  | Session cookie name and domain                                        | Cookie config, CORS          | Lifetime decided (ADR-0017); host-only, `SameSite=None` (ADR-0023) |
+| A3  | ~~Email verification before booking?~~ Resolved: required             | Sign-up → booking flow       | ADR-0017 |
+| A4  | ~~Required passenger fields~~ Resolved: full name + age only; retention still Q16 | `PassengerInput`, `Passenger` | ADR-0027 |
+| A5  | ~~Is seat selection optional or required?~~ Resolved: automatic assignment only | `CreateBookingRequest`      | ADR-0026 |
+| A6  | Maximum seats per booking                                             | Validation bound             | 6 seats (ADR-0025) |
 | A7  | Mixed-class bookings allowed?                                          | Booking/class model          | Q25 |
-| A8  | Fare administration and fare representation                           | Admin surface, amounts       | D2 |
-| A9  | Cancellation/refund endpoints and semantics                           | Deferred endpoints           | D4 |
+| A8  | Fare administration and fare representation                           | Admin surface, amounts       | Policy ADR-0024; admin surface Q11 |
+| A9  | Cancellation/refund endpoints and semantics                           | Deferred endpoints           | Out of MVP (ADR-0025) |
 | A10 | Admin visibility of all bookings and by which identifier               | Admin API surface            | Q11 |
 | A11 | Ticket artifact (PDF/QR) and PNR-only lookup                           | Post-booking routes          | D12 |
 | A12 | Idempotency keys required and 24 h retention (proposed here)           | Booking/payment contracts    | D16 |
 | A13 | Cursor pagination and no-total policy (proposed here)                  | Every list endpoint          | — |
-| A14 | Rate-limit numbers per endpoint                                       | Launch readiness             | Q23 |
+| A14 | Rate-limit numbers per endpoint                                       | Launch readiness             | ADR-0020 baseline; numbers open |
 | A15 | IPN validation method, source allow-list, retry expectations           | `POST /payments/ipn`         | Q5 |
-| A16 | Normalizing BetterAuth error bodies into the standard envelope         | All `/auth/*` responses      | Q6 |
+| A16 | Normalizing BetterAuth error bodies into the standard envelope         | All `/auth/*` responses      | Open |
 | A17 | Service-date/timezone semantics for overnight runs                     | Trip search and bookings     | Q20 |
 
 ---
@@ -401,7 +404,7 @@ unavailable.
 | ------------------------------------- | --------- |
 | FR-010…FR-018 (auth)                  | `/auth/*`, `/me` |
 | FR-020…FR-025 (catalog/admin)         | `/stations`, `/travel-classes`, `/admin/*` |
-| FR-030…FR-034 (search/availability)   | `/trips`, `/trips/{id}`, `/trips/{id}/seat-map` |
+| FR-030…FR-034 (search/availability)   | `/trips`, `/trips/{id}` |
 | FR-040…FR-050 (booking/hold)          | `/bookings` |
 | FR-055…FR-063 (payment)               | `/bookings/{id}/payments`, `/payments/{id}`, `/payments/ipn` |
 | FR-070…FR-073 (post-booking)          | `/bookings`, `/bookings/{id}` (tickets deferred) |

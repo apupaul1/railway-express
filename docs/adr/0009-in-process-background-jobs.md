@@ -1,6 +1,6 @@
 # 0009. In-process background jobs, no queue or separate worker
 
-- Status: **Proposed — needs user sign-off.**
+- Status: **Superseded by ADR-0021** (Vercel serverless; Cron replaces in-process jobs).
 - Date: 2026-12-03
 
 ## Context

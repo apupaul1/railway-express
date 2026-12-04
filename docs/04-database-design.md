@@ -10,9 +10,10 @@ Status: **Draft proposal.**
 > No collection, validator, index or migration is created by this document.
 
 Scope: logical/physical database design — collections, embedding, indexes, validators, the
-transaction model and the seat-conflict mechanism. Fare policy (D2), hold TTL (D3), refund
-policy (D4), seat assignment (D5), PII (D11) and idempotency retention (D16/A12) remain
-undecided; the design only reserves the places they occupy.
+transaction model and the seat-conflict mechanism. Fare policy is decided (ADR-0024) and the
+booking lifecycle is decided for the MVP (ADR-0025) and seat assignment is automatic (ADR-0026).
+PII (D11) and idempotency retention (D16/A12) remain undecided; the design only reserves the places
+they occupy.
 
 ---
 
@@ -24,7 +25,7 @@ undecided; the design only reserves the places they occupy.
 | DB-2 | **Train** (catalogue) is separate from **TrainRun** (dated, sellable instance) | Inventory, route snapshot and status belong to the run (FR-022) |
 | DB-3 | Data access is the **official `mongodb` driver**; repository adapters map documents to domain objects by hand | No ORM/ODM (ADR-0013) |
 | DB-4 | Overlap is prevented by a **unique occupancy key** `_id = "<trainRunId>:<seatId>:<segmentSeq>"` | INV-1 stays a database guarantee under concurrency (ADR-0013) |
-| DB-5 | A TrainRun **embeds an immutable snapshot** of its stops and inventory (coaches and seats) | Published runs cannot change under sold tickets; one read serves search and seat map |
+| DB-5 | A TrainRun **embeds an immutable snapshot** of its stops and inventory (coaches and seats) | Published runs cannot change under sold tickets; one read serves search and seat assignment |
 | DB-6 | The **booking document is the state-machine guard**; a conditional `findOneAndUpdate` decides expiry vs confirmation | One atomic serialization point for the race in `02-domain-model.md` §6.3 |
 | DB-7 | Money is an integer **minor-unit** number plus a 3-letter currency; identifiers are UUID strings | No floating point; no enumerable ids; ids match the OpenAPI `format: uuid` |
 | DB-8 | A seat claim exists only while it is active; expiry and release **delete** the occupancy documents | The unique key is reusable the moment a hold ends; audit lives in booking history |
@@ -120,10 +121,20 @@ document (or `totalAmountMinor` + `currency` where a single amount is stored).
 | `role`      | string   | no   | `passenger` \| `admin`          |
 | `createdAt` | Date     | no   |                                 |
 
-`UQ { userId, role }`. `IX { role }` for admin lookups. Roles are written only by an admin path
-or seed (Q24), never by a client sign-up request.
+`UQ { userId, role }`. `IX { role }` for admin lookups. Roles are written only by a manual
+operator insert (ADR-0019), never by a client sign-up request.
 
-Optional `passengerProfiles` (PII, D11) is not designed until that decision exists.
+Identity uniqueness is owned by BetterAuth. ADR-0017 requires per-provider identity: the same
+email may exist as an email+password account and a Google account, so there is no global unique
+index on email; uniqueness is `(email, sign-in method)`. Password reset applies only to
+email+password accounts.
+
+The passenger display name is the BetterAuth user's `name` field, updated through `PATCH /me`
+(ADR-0030). The application stores no separate profile document, no avatar, phone number or saved
+traveller. Email is read-only in the MVP.
+
+Optional `passengerProfiles` is not part of the MVP (ADR-0027); no cross-booking passenger identity
+is stored.
 
 ### 3.2 Catalog
 
@@ -184,7 +195,7 @@ Each `stops[]` element:
 | `stationId`          | string  | no   | reference to `stations._id`         |
 | `arrivalOffsetMin`   | int     | yes  | `null` at origin                    |
 | `departureOffsetMin` | int     | no   | minutes from run origin; `>= 0`     |
-| `distanceKm`         | number  | yes  | optional, for distance fares (D2)   |
+| `distanceKm`         | number  | yes  | optional; display only, not used for pricing (ADR-0024) |
 
 `UQ { trainId }` as a partial unique index where `active: true` — one active route per train:
 `createIndex({ trainId: 1 }, { unique: true, partialFilterExpression: { active: true } })`.
@@ -195,7 +206,8 @@ Repeated stations are allowed (D14) because `seq` identifies the stop.
 ### 3.4 Runs and inventory (embedded snapshot)
 
 `trainRuns` — the sellable instance. It embeds its route snapshot and its coaches/seats so a
-published run cannot change under a sold ticket, and so the seat map is one document read.
+published run cannot change under a sold ticket, and so the availability and seat-assignment read
+is served from one document.
 
 | Field          | Type    | Null | Notes                                    |
 | -------------- | ------- | ---- | ---------------------------------------- |
@@ -206,7 +218,7 @@ published run cannot change under a sold ticket, and so the seat map is one docu
 | `status`       | string  | no   | `scheduled` \| `departed` \| `completed` \| `cancelled` |
 | `departureAt`  | Date    | no   |                                           |
 | `arrivalAt`    | Date    | no   | must be after `departureAt`               |
-| `salesCloseAt` | Date    | yes  | `null` = no cutoff (D3)                   |
+| `salesCloseAt` | Date    | no   | `departureAt − 30 min` by default (ADR-0025) |
 | `stops`        | array   | no   | immutable snapshot, same shape as route stops |
 | `coaches`      | array   | no   | 1–30                                      |
 | `createdAt`    | Date    | no   |                                           |
@@ -246,9 +258,13 @@ Why embedded inventory:
 - Size bound: 30 coaches × 200 seats × ~60 bytes ≈ 360 KB, plus ≤100 stops. Far below the
   16 MB document limit (§9).
 
-### 3.5 Fares (structure only — policy is D2)
+### 3.5 Fares (policy: ADR-0024)
 
-`fares` — provisional price matrix; may be replaced by distance-based computation.
+`fares` — one row per `(train, class, from-stop, to-stop)`, valid from a date. A booking's
+journey is priced by one exact stop-pair row (through fare, not a sum of segments). A passenger
+aged 3–11 pays 50% of the adult fare, rounded to the nearest whole taka with a minimum of ৳1; age
+12+ pays the adult fare. Under-3 passengers are not booked. A missing or ambiguous applicable row
+fails the booking with `FARE_UNAVAILABLE` rather than guessing.
 
 | Field           | Type   | Null | Notes                          |
 | --------------- | ------ | ---- | ------------------------------ |
@@ -263,6 +279,9 @@ Why embedded inventory:
 | `validTo`       | string | yes  | `null` = open-ended             |
 
 `UQ { trainId, travelClassId, fromStopSeq, toStopSeq, validFrom }`.
+
+Lookup uses the same key prefix; the service selects the row valid on the service date
+(`validFrom <= date`, `validTo` null or `>= date`) and rejects zero or multiple matches.
 
 Stop sequences reference the train's route; there is no cross-collection foreign key. Integrity
 is checked by the fare use case.
@@ -286,27 +305,28 @@ passenger.** Historical tickets must not change when fares do.
 | `pnr`             | string  | yes  | required when confirmed; `UQ` partial       |
 | `totalAmountMinor`| number  | no   | integer `>= 0`; server-computed             |
 | `currency`        | string  | no   | `BDT`                                       |
-| `holdExpiresAt`   | Date    | yes  | required while `pending_payment`            |
+| `holdExpiresAt`   | Date    | yes  | required while `pending_payment`; `createdAt + 15 min` (ADR-0025) |
 | `confirmedAt`     | Date    | yes  |                                             |
-| `cancelledAt`     | Date    | yes  |                                             |
+| `cancelledAt`     | Date    | yes  | future use; no customer cancellation in MVP |
 | `createdAt`       | Date    | no   |                                             |
 | `updatedAt`       | Date    | no   |                                             |
-| `passengers`      | array   | no   | 1–6 provisional (D8); see below             |
+| `passengers`      | array   | no   | 1–6 (ADR-0025); see below             |
 
 Each `passengers[]` element:
 
 | Field            | Type   | Null | Notes                                  |
 | ---------------- | ------ | ---- | -------------------------------------- |
 | `id`             | string | no   | UUIDv7                                  |
-| `fullName`       | string | no   | PII — field set is D11                  |
-| `age`            | int    | yes  | 0–120 if present                        |
-| `gender`         | string | yes  | `male` \| `female` \| `other` \| `null` |
-| `idNumber`       | string | yes  | optional; encrypt/redact if stored      |
-| `fareAmountMinor`| number | no   | snapshot of the resolved fare; `>= 0`   |
+| `fullName`       | string | no   | PII — the only name field stored (ADR-0027) |
+| `age`            | int    | no   | required; 3–120 (ADR-0024)              |
+| `fareAmountMinor`| number | no   | snapshot of the resolved fare; `>= 0`; child 50% rule (ADR-0024) |
+
+No `gender`, `idNumber` or other passenger PII is stored in the MVP (ADR-0027).
 
 Indexes:
 
-- `UQ { pnr }` partial where `pnr` is a string — unique when issued.
+- `UQ { pnr }` partial where `pnr` is a string — unique when issued; format
+  `^[2-9A-HJ-NP-Z]{6}$` (ADR-0027).
 - `IX { userId, createdAt: -1 }` — own bookings, newest first.
 - `IX { trainRunId, status }` — operations and reconciliation.
 - `IX { status, holdExpiresAt }` — expiry sweep; only pending bookings are scanned.
@@ -398,7 +418,8 @@ Indexes:
 There is no database check that `amountMinor` equals the booking total; it is cross-document and
 is enforced by the confirmation use case and reconciliation.
 
-`refunds` — structure only; policy is D4.
+`refunds` — structure retained for payment anomalies and future cancellation; no customer
+cancellation/refund in the MVP (ADR-0025).
 
 | Field             | Type   | Null | Notes                                    |
 | ----------------- | ------ | ---- | ---------------------------------------- |
@@ -467,11 +488,11 @@ transaction that writes it. The table states the intended relationship and what 
 
 | Parent             | Child                     | Cardinality | Protection                                         |
 | ------------------ | ------------------------- | ----------- | -------------------------------------------------- |
-| `auth user`        | `userRoles`               | 1 : 0..N    | `UQ {userId, role}`; admin-write only              |
+| `auth user`        | `userRoles`               | 1 : 0..N    | `UQ {userId, role}`; manual operator insert only (ADR-0019) |
 | `trains`           | `routes`                  | 1 : 0..N    | Unique active route; snapshots keep history        |
 | `trains`           | `trainRuns`               | 1 : 0..N    | Run creation checks the train exists and is active |
 | `stations`         | `routes.stops[]`          | 1 : 0..N    | Stop validation checks station ids                 |
-| `trains`           | `fares`                   | 1 : 0..N    | Fare use case checks train and class               |
+| `trains`           | `fares`                   | 1 : 0..N    | Fare service checks train, class and stop pair (ADR-0024) |
 | `trainRuns`        | `bookings`                | 1 : 0..N    | Booking checks the run is sellable                 |
 | `bookings`         | `seatOccupancies`         | 1 : 0..N    | Occupancy carries `bookingId`; release by id       |
 | `trainRuns`        | `seatOccupancies`         | 1 : 0..N    | Seat id is validated against the embedded inventory|
@@ -651,11 +672,18 @@ key degenerates to "one active claim per seat per run". No schema change or migr
 
 ### 7.6 Seat assignment
 
-D5 is still open. The design supports both:
+The MVP assigns seats automatically (ADR-0026); the request carries no seat ids.
 
-- **Passenger-selected:** occupancy documents are inserted for the chosen seat ids.
-- **Auto-assigned:** the use case selects candidate seats with the availability query, then
-  inserts; the unique key remains the arbiter under contention.
+- Candidate seats are selected from the run's embedded inventory in stored coach order, then seat
+  order, filtered to the booking's class and to seats with no overlapping active occupancy.
+- The use case inserts the occupancy documents for the chosen seats inside the booking
+  transaction. The unique key remains the arbiter under contention; a duplicate key or write
+  conflict aborts and retries the whole transaction a bounded number of times, then fails with
+  `409 SEAT_UNAVAILABLE`.
+- The count invariant is enforced by the transaction: the insert either claims exactly one seat
+  per passenger or none.
+- Manual seat selection is not supported in the MVP; if it returns, occupancy documents are simply
+  inserted for the requested seat ids and the same unique key still decides conflicts.
 
 Class and journey integrity are checked in the use case because the embedded inventory makes
 them local to the run document.
@@ -671,7 +699,7 @@ them local to the run document.
 | Create booking + claims | booking insert + all occupancy inserts | All-or-nothing; duplicate key aborts |
 | Confirm payment | payment insert/update + booking update + occupancy update + history | Gateway verified **before** the transaction |
 | Expire hold | booking update + occupancy deletes + history | Conditional update decides winner |
-| Cancel/refund obligation | booking update + occupancy deletes + refund insert + history | Policy pending D4 |
+| Cancel/refund obligation | booking update + occupancy deletes + refund insert + history | Future feature; no customer cancellation in MVP (ADR-0025) |
 
 `withTransaction` supplies a snapshot read concern and retries `TransientTransactionError`. The
 adapter retries `UnknownTransactionCommitResult` with a bounded policy. Business rejections are
@@ -729,6 +757,12 @@ Batches are bounded (for example 100 bookings per run). Two API instances can ru
 the same time: the conditional update guarantees only one wins per booking, and the loser sees
 `null`. Delete/insert are idempotent.
 
+On Vercel serverless the sweep is a Vercel Cron job calling an authenticated internal endpoint
+(ADR-0021). Because the unique occupancy key remains until the sweep deletes it, an
+expired-but-unswept hold still blocks a claim: the sweep must run within the hold TTL, or lazy
+reclaim must be added to the claim path. Lazy expiry governs reads and state transitions; the
+sweep performs the stored-state cleanup.
+
 ### 8.4 Ordering and retries
 
 - Insert occupancies ordered by seat id, then segment; this reduces write conflicts between
@@ -761,7 +795,7 @@ the same time: the conditional update guarantees only one wins per booking, and 
    equality and keeps the guarantee declarative. Cost: `seats × segments` documents per booking.
    A 6-seat booking over 10 segments writes 60 documents; a fully sold 100-stop, 6,000-seat run
    would hold ~594,000 occupancy documents. Typical routes are far shorter, and occupancy
-   documents are deleted on release. Revisit with Q23 if a run's occupancy set becomes large.
+   documents are deleted on release. Revisit if the ADR-0020 baseline is exceeded.
 2. **Embedded run inventory.** One insert publishes a run atomically and one read serves the seat
    map. Cost: a large document (≈360 KB at the maximum 30 × 200 inventory) and projections for
    list endpoints. The 16 MB document limit is not close.
@@ -796,11 +830,11 @@ the same time: the conditional update guarantees only one wins per booking, and 
   boot.
 - **Index creation** is part of the migration. New indexes on large collections are built with
   the driver's rolling index build; the pipeline runs migrations before the new API version.
-- **Replica set required** (ADR-0005/0013): Atlas or managed replica set in deployed
-  environments; `--replSet rs0` + `rs.initiate()` locally; CI starts a single-node replica set.
+- **Replica set required** (ADR-0005/0013): Atlas M0 Mumbai initially (ADR-0022), paid tier before
+  payments go live; `--replSet rs0` + `rs.initiate()` locally; CI starts a single-node replica set.
   Connection string uses `retryWrites=true` and majority write concern.
-- **Backups/PITR** are mandatory before payments go live; refunds and reconciliation depend on
-  history collections.
+- **Backups/PITR** are mandatory before payments go live (ADR-0022 upgrade trigger); refunds and
+  reconciliation depend on history collections.
 - **Time**: store BSON `Date` (UTC); derive `serviceDate` in Asia/Dhaka at run creation. Never
   store local naive times.
 - **Monitoring queries**: stuck `pending_payment` older than TTL, `payment_review` count,
@@ -808,6 +842,12 @@ the same time: the conditional update guarantees only one wins per booking, and 
   availability aggregations.
 - **Security**: the API is the only client with database credentials; the database network is
   restricted to the API; no ad-hoc shell access in production without break-glass.
+- **Retention and anonymisation** (ADR-0030): a Cron job anonymises passenger `fullName`/`age` on
+  bookings whose `trainRun.serviceDate` is more than 3 years old, keeping ids, PNR, journey,
+  amounts, status and timestamps. Unpaid `expired` bookings with no payment are purged 90 days
+  after `updatedAt`. The job is bounded, idempotent and logs counts only. It uses
+  `IX { status, updatedAt }` for the purge and resolves each booking's travel date from its
+  `trainRunId` (the run is immutable and retained), so no new booking field is required.
 
 ---
 
@@ -815,14 +855,14 @@ the same time: the conditional update guarantees only one wins per booking, and 
 
 | ID  | Decision | Effect if unanswered |
 | --- | -------- | -------------------- |
-| D2  | Fare rules | `fares` stays provisional; resolved amounts are snapshotted |
-| D3  | Hold TTL, sales cutoff | `holdExpiresAt` and `salesCloseAt` exist but have no policy value |
-| D4  | Cancellation/refund policy | Refund collection exists; no transition or amount is enforced beyond `> 0` |
-| D5  | Seat selection vs auto-assign | Both are supported; allocation policy is not modelled |
-| D9  | PNR format | Uniqueness is enforced; format is not |
-| D11 | PII fields, retention | Passenger fields are tentative; anonymisation is undefined |
+| D2  | ~~Fare rules~~ Resolved: stop-pair matrix, through fare, 50% child fare (ADR-0024) | Resolved amounts are snapshotted; matrix size needs monitoring |
+| D3  | ~~Hold TTL, sales cutoff~~ Resolved: 15-minute hold, sales close 30 minutes before departure (ADR-0025) | `holdExpiresAt` and `salesCloseAt` now have policy values |
+| D4  | ~~Cancellation/refund policy~~ Resolved for MVP: no customer cancellation/refund (ADR-0025) | Refund collection retained for payment anomalies and a later feature |
+| D5  | ~~Seat selection~~ Resolved: automatic assignment only (ADR-0026) | No seat ids in the request; assignment order uses stored coach/seat order |
+| D9  | ~~PNR format~~ Resolved: six unambiguous characters, issued at confirmation (ADR-0027) | Format is now enforced; uniqueness was already enforced |
+| D11 | ~~PII retention and anonymisation~~ Resolved: 3 years then anonymise; expired holds purged at 90 days (ADR-0030) | Job needs `IX { status, updatedAt }` and a travel-date lookup |
 | D15 | Seat blocking, turnaround buffer | `blocked` occupancy status exists; no admin endpoint and no buffer |
 | D16/A12 | Idempotency retention | `idempotencyKeys` has a TTL but no agreed window |
-| Q23 | Load and data volume | Occupancy growth and availability aggregation are unvalidated |
+| Q23 | ~~Load and data volume~~ Resolved: small launch baseline (ADR-0020) | Occupancy growth still to validate under that baseline |
 | Q25 | Mixed-class bookings | Current model: one `travelClassId` per booking |
 

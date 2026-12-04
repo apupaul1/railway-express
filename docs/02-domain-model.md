@@ -2,7 +2,8 @@
 
 Status: **Draft.** Conceptual model only - no code, no table schemas, no indexes.
 Where a rule depends on an unmade business decision, it is written as
-`(parameter: Dn)` and listed in §12. D1 is resolved (ADR-0002); nothing here decides D2–D18.
+`(parameter: Dn)` and listed in §12. D1 and D2 are resolved (ADR-0002, ADR-0024); nothing here
+decides D3–D18.
 
 Terminology: requirements call a dated departure a **trip** (FR-022). This document calls it a
 **TrainRun**; they are the same concept. "Journey" always means the passenger's
@@ -46,7 +47,7 @@ origin plus the run's service date. Service date is a calendar date in Asia/Dhak
 | TrainRun        | The sellable unit: route snapshot, service date, inventory, selling state        | Passenger identity, money                     |
 | Coach           | Class-scoped inventory container inside a run                                   | Seat claims                                   |
 | Seat            | Physical position; unique within a coach, immutable identity                     | Whether it is free                            |
-| Fare            | Price lookup for class + journey; server authority for amounts                    | Payment status                                |
+| Fare            | Price lookup for one train/class/stop pair, valid for a date; server authority for amounts | Payment status                                |
 | Journey         | Value object: validates `fromSeq < toSeq`, both exist on the run's route          | Seats                                         |
 | Booking         | Aggregate root for the purchase: ownership, passengers, total, lifecycle, PNR     | Gateway verification, seat contention         |
 | Passenger       | Traveller details and the link to their one seat                                 | Payment                                       |
@@ -167,7 +168,9 @@ silently point at a different journey.
 | `completed` | no       | Arrived; no new sales, no cancellation of travel             |
 | `cancelled` | no       | Operator cancelled; cascades to bookings and refunds (D4)    |
 
-Sales cutoff (e.g. N minutes before departure) and the exact meaning of "departed" are D3/D9.
+Sales close 30 minutes before scheduled departure (`salesCloseAt = departureAt − 30 min`,
+ADR-0025). For selling purposes the run becomes `departed` at the cutoff; the physical departure
+time is recorded separately. Existing confirmed bookings remain valid.
 
 ---
 
@@ -231,11 +234,11 @@ Booking A and B coexist. Request X overlaps both and must be rejected with
 | SA-1 | A booking claims seats **all-or-nothing**; partial confirmation is forbidden (FR-046).              |
 | SA-2 | The same seat may not appear twice in one booking (FR-044).                                        |
 | SA-3 | Every claimed seat must be free over the booking's whole journey, not just its first segment.       |
-| SA-4 | Manual selection (if enabled, D5): every requested seat is validated; one conflict fails the booking.|
-| SA-5 | Automatic assignment (if enabled, D5): candidates are filtered by class, journey-freedom, and not already chosen; preference order is policy, not invariant. |
+| SA-4 | Manual selection is not in the MVP (ADR-0026). If it returns, every requested seat is validated and one conflict fails the booking. |
+| SA-5 | Automatic assignment (MVP): candidates are filtered by class and journey-freedom, then chosen in stored coach order and seat order; togetherness is a preference, not an invariant (ADR-0026). |
 | SA-6 | A passenger is never assigned a seat outside their booked class; class upgrades are a pricing concern, not allocation. |
 | SA-7 | Group allocation SHOULD keep a booking in one coach when possible; failing that, any valid seats are acceptable. |
-| SA-8 | Allocation must not depend on seat ids being contiguous or on display order being stable.            |
+| SA-8 | Allocation must not depend on seat ids or on label collation; it uses the run's stored coach and seat order. |
 
 ### 5.4 Concurrency
 
@@ -342,7 +345,7 @@ payment is applied inside it.**
 
 ### 6.4 Hold expiry
 
-- `expiresAt = createdAt + holdTtl (D3)`.
+- `expiresAt = createdAt + 15 minutes` (ADR-0025).
 - Expiry is enforced both lazily (any read/claim treats an overdue hold as inactive) and by a
   sweeper, so a failed job cannot permanently block inventory.
 - Lazy expiry never changes stored state by itself; the actual release is a conditional write.
@@ -414,24 +417,31 @@ stateDiagram-v2
 
 A reservation never changes seat or journey. Re-seating means release + new claim.
 
-### 8.2 Cancellation (mechanics; policy D4)
+### 8.2 Cancellation (mechanics; not in MVP — ADR-0025)
+
+**MVP:** customer cancellation is not implemented and no cancel endpoint exists. The rules below
+are the retained mechanics for a later ADR; they must not be built in this release.
 
 | ID   | Rule                                                                                          |
 | ---- | --------------------------------------------------------------------------------------------- |
-| CAN-1| Only a `confirmed` booking can be cancelled in the MVP. `pendingPayment` ends by expiry.        |
-| CAN-2| Owner or administrator may cancel; eligibility window and fee follow D4.                        |
+| CAN-1| Only a `confirmed` booking can be cancelled. `pendingPayment` ends by expiry.                    |
+| CAN-2| Owner or administrator may cancel when the feature exists; eligibility window and fee remain future policy. |
 | CAN-3| Cancellation releases all reservations of the booking atomically, in one transition.            |
 | CAN-4| Released seats become sellable for future journeys; already-sold later segments are unaffected. |
 | CAN-5| Cancellation is idempotent: cancelling twice yields the same state and at most one refund.      |
 | CAN-6| A booking cannot be cancelled after its run has arrived (`completed`).                          |
-| CAN-7| Operator cancellation of a TrainRun cascades to all active bookings (D4/D13).                    |
+| CAN-7| In the MVP a run may be cancelled only while it has no confirmed bookings; once refunds exist, operator cancellation cascades to active bookings (D4/D13). |
 | CAN-8| Partial cancellation (some passengers) is out of scope unless D4 says otherwise.                |
 
-### 8.3 Refund (mechanics; policy D4/D13)
+### 8.3 Refund (mechanics; not in MVP for customer cancellation — D13/Q19)
+
+**MVP:** no customer-initiated refund exists. Payment-anomaly refunds (duplicate/late capture)
+remain an obligation under D13/Q19 and may be handled manually outside the customer flow until a
+refund implementation exists.
 
 | ID   | Rule                                                                                          |
 | ---- | --------------------------------------------------------------------------------------------- |
-| REF-1| A refund is an obligation created by: customer cancellation, duplicate/late capture, or operator run cancellation. |
+| REF-1| A refund is an obligation created by: customer cancellation (future), duplicate/late capture, or operator run cancellation (future). |
 | REF-2| Refundable amount = captured − fee; never negative, never greater than captured (D4).            |
 | REF-3| Refund state is tracked separately from booking state: `required → processing → completed` or `failed → manualReview`. |
 | REF-4| Refunds are idempotent per payment + reason; a replay does not pay twice.                        |
@@ -439,11 +449,11 @@ A reservation never changes seat or journey. Re-seating means release + new clai
 | REF-6| A refund failure never resurrects the booking; it raises a manual-review task.                   |
 | REF-7| No refund is issued for travel already taken, absent an explicit policy (D4).                    |
 
-### 8.4 Cancellation/refund interaction
+### 8.4 Cancellation/refund interaction (future feature)
 
 ```mermaid
 flowchart LR
-    A[confirmed booking] -->|cancel request| B{policy allows? D4}
+    A[confirmed booking] -->|cancel request| B{future policy allows?}
     B -- no --> A
     B -- yes --> C[release all reservations]
     C --> D{paid?}
@@ -461,7 +471,7 @@ follows.
 
 ## 9. Business invariants
 
-Enforcement column: **D** = domain rule, **A** = application/use case, **X** = cross-document
+Enforcement column: **D** = domain rule, **A** = service/use case, **X** = cross-document
 transaction, **DB** = database constraint, **R** = reconciliation/monitoring.
 
 | ID    | Invariant                                                                                   | Enforced by |
@@ -472,7 +482,7 @@ transaction, **DB** = database constraint, **R** = reconciliation/monitoring.
 | INV-4 | No seat appears twice in one booking.                                                         | D           |
 | INV-5 | A booking is `confirmed` only with a server-verified payment ≥ server total, before expiry.    | D, A, X     |
 | INV-6 | A confirmed booking holds a unique PNR; no two bookings share a PNR.                          | DB          |
-| INV-7 | Booking total equals the sum of fares for its passengers; client amounts are ignored.          | D, A        |
+| INV-7 | Booking total equals the sum of resolved fares for its passengers; client amounts are ignored (ADR-0024). | D, A        |
 | INV-8 | Non-active reservations (`released`, `expired`) never block a seat.                            | D           |
 | INV-9 | Expiry releases all seats of the booking and makes further confirmation impossible.            | A, X        |
 | INV-10| At most one `succeeded` payment per booking; a second capture produces a refund obligation.    | DB, A, R    |
@@ -501,12 +511,12 @@ transaction, **DB** = database constraint, **R** = reconciliation/monitoring.
 | E8  | Payment fails, user retries, retry succeeds                           | Same booking and seats; one `succeeded`                                  | PAY-7    |
 | E9  | Admin edits a route after runs are published                          | Future runs only; published runs unchanged                               | INV-13   |
 | E10 | Seat placed under maintenance after being sold                        | Existing booking unaffected; no new claims; manual re-seat if needed (D15) | D15    |
-| E11 | Cancellation while a payment is in flight                              | Cancellation blocked or confirmed-then-cancelled; never confirmed after cancel | D4   |
+| E11 | Cancellation while a payment is in flight                              | Not in MVP (no customer cancellation)                                    | ADR-0025 |
 | E12 | Duplicate booking submission (double click)                            | At most one booking; requires request idempotency key                     | D16      |
-| E13 | Run cancelled by operator with sold tickets                            | All bookings cancelled, full refund, no fee                              | D4       |
+| E13 | Run cancelled by operator with sold tickets                            | MVP: not allowed once a booking is confirmed; only unsold runs cancellable | ADR-0025 |
 | E14 | Same station appears twice on a route                                  | Allowed only if sequence disambiguates; search must show both stops      | D14      |
 | E15 | Journey across the service-date boundary (overnight)                    | Same run, offsets > 24h allowed; no date splitting                       | D14      |
-| E16 | User updates/deletes account with active bookings                       | Bookings retained for travel/legal; PII policy applies                    | D11      |
+| E16 | User updates/deletes account with active bookings                       | No deletion in MVP; bookings retained, PII anonymised 3 years after travel | ADR-0030 |
 | E17 | Seat sold whole-trip under option A, then business wants segments       | Not possible without migration; decision must precede launch (D1)         | D1       |
 | E18 | Availability cached and a reservation is released                       | Cache is non-authoritative; claim revalidates                             | AV-5     |
 
@@ -535,20 +545,20 @@ None of these may be inferred from this document. Each maps to a question in
 | ID   | Decision                                                                                                  | Blocks                     | Question |
 | ---- | --------------------------------------------------------------------------------------------------------- | -------------------------- | -------- |
 | D1   | ~~Are seats sold whole-trip or per journey segment?~~ **Resolved: per journey segment (ADR-0002)** | §4, §5, all booking rules  | Q1 (resolved) |
-| D2   | Fare rules: distance/class basis, child fares, rounding, per-segment vs through fare                        | §2 Fare, INV-7             | Q4       |
-| D3   | Hold TTL, sales cutoff before departure, payment window                                                    | §6.4, §4.3                 | Q7       |
-| D4   | Cancellation and refund policy: window, fee, partial cancellation, no-show, operator cancellation, refund timing/method | §8, E11, E13 | Q5, Q7 |
-| D5   | Passenger seat selection vs automatic assignment                                                           | SA-4, SA-5                 | Q13      |
+| D2   | ~~Fare rules~~ **Resolved: stop-pair matrix, through fare, child 3–11 at 50% (ADR-0024)** | §2 Fare, INV-7             | Q4 (resolved) |
+| D3   | ~~Hold TTL, sales cutoff, payment window~~ **Resolved: 15-min hold, sales close 30 min before departure (ADR-0025)** | §6.4, §4.3                 | Q7 (resolved) |
+| D4   | ~~Cancellation and refund policy~~ **Resolved for MVP: no customer cancellation/refund (ADR-0025)**; mechanics retained for a later ADR | §8, E11, E13 | Q5, Q7 (resolved) |
+| D5   | ~~Passenger seat selection~~ **Resolved: automatic assignment only (ADR-0026)** | SA-4, SA-5                 | Q13 (resolved) |
 | D6   | Schedule model: recurring templates vs pre-materialized runs, publishing horizon                            | §4.2                       | Q8       |
-| D7   | PNR format, uniqueness scope, reuse after cancellation                                                      | INV-6                      | Q9       |
-| D8   | Maximum seats per booking; companion/group limits                                                           | FR-043                     | Q7       |
-| D9   | Meaning of "departed"/cutoff and how it is enforced                                                         | §4.3, §6.2                 | Q7       |
+| D7   | ~~PNR format, uniqueness scope, reuse~~ **Resolved: 6-char unambiguous, global, never reused (ADR-0027)** | INV-6                      | Q9 (resolved) |
+| D8   | ~~Maximum seats per booking~~ **Resolved: 6 seats/passengers (ADR-0025)** | FR-043                     | Q7 (resolved) |
+| D9   | ~~Meaning of "departed"/cutoff~~ **Resolved: selling stops 30 min before departure (ADR-0025)** | §4.3, §6.2                 | Q7 (resolved) |
 | D10  | Admin visibility: can an admin read/cancel any booking? What is logged?                                     | INV-17, CAN-2              | Q11      |
-| D11  | Passenger PII fields, retention, account deletion with active bookings                                      | §2, E16                    | Q16      |
+| D11  | ~~Passenger PII retention~~ **Resolved: 3-year retention then anonymise; no account deletion (ADR-0030)**; fields are name + age (ADR-0027) | §2, E16                    | Q16 (resolved) |
 | D12  | Ticket artifact (PDF/QR) and PNR-only lookup without sign-in                                                 | §2, FR-072                 | Q17      |
 | D13  | Handling of late/duplicate captures: auto-refund, manual review, who acts, SLA                              | §6.3, §7.3, E5, E7         | Q5, Q19  |
 | D14  | Repeated stations, overnight runs, service-date semantics                                                    | §4.1, E14, E15             | Q20      |
 | D15  | Seat blocking/maintenance, turnaround buffer, re-seating policy on equipment change                          | AV-10, SA, E3, E10         | Q21      |
 | D16  | Request idempotency for booking creation (client-supplied key?)                                              | E12                        | Q22      |
-| D17  | Waitlist/RAC and quotas — out of MVP, but must not conflict with the model                                   | §5                         | Q7       |
-| D18  | Notification of confirmation/cancellation and delivery guarantees                                           | §6, §7                     | Q14      |
+| D17  | ~~Waitlist/RAC and quotas~~ **Resolved: out of MVP (ADR-0025)** | §5                         | Q7 (resolved) |
+| D18  | ~~Notification of confirmation/cancellation~~ **Resolved: no notifications in MVP (ADR-0028)**; auth email delivery is Q27 | §6, §7                     | Q14 (resolved) |
