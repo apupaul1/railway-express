@@ -4,6 +4,8 @@ import { ArrowRight, Lock } from "lucide-react"
 import { BrandMark } from "@/components/shared/brand-mark"
 import { Container } from "@/components/home/container"
 import { PaymentLogo } from "@/components/home/payment-mark"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 
 const footerColumns = [
   {
@@ -85,19 +87,19 @@ export function SiteFooter() {
               <label className="sr-only" htmlFor="newsletter-email">
                 Email address
               </label>
-              <input
-                className="h-12 w-full max-w-[280px] rounded-lg border border-ink-300 bg-white px-4 text-base text-ink-900 outline-none placeholder:text-ink-500 focus-visible:border-brand-500 focus-visible:ring-2 focus-visible:ring-brand-200"
+              <Input
+                className="h-12 w-full max-w-[280px] rounded-lg border-ink-300 bg-white px-4 text-base text-ink-900 placeholder:text-ink-500 focus-visible:border-brand-500 focus-visible:ring-2 focus-visible:ring-brand-200 md:text-base"
                 id="newsletter-email"
                 placeholder="Email address"
                 type="email"
               />
-              <button
-                className="inline-flex h-[52px] w-[119px] items-center justify-center gap-2 rounded-lg bg-brand-700 px-3 text-base font-medium text-white transition-colors hover:bg-brand-800"
+              <Button
+                className="h-[52px] w-[119px] gap-2 rounded-lg px-3 text-base hover:bg-brand-800"
                 type="button"
               >
                 Subscribe
                 <ArrowRight aria-hidden="true" className="size-4" strokeWidth={1.8} />
-              </button>
+              </Button>
             </div>
           </div>
         </div>

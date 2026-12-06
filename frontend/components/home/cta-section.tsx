@@ -2,6 +2,7 @@ import Image from "next/image"
 import { ArrowRight } from "lucide-react"
 
 import { Container } from "@/components/home/container"
+import { Button } from "@/components/ui/button"
 
 export function CtaSection() {
   return (
@@ -31,20 +32,21 @@ export function CtaSection() {
             </p>
 
             <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">
-              <button
-                className="inline-flex h-[52px] w-[170px] items-center justify-between gap-2 rounded-[10px] bg-brand-700 px-4 text-[15px] font-medium text-white transition-colors hover:bg-brand-800"
+              <Button
+                className="h-[52px] w-[170px] justify-between gap-2 rounded-[10px] px-4 text-[15px] hover:bg-brand-800"
                 type="button"
               >
                 Search trains
                 <ArrowRight aria-hidden="true" className="size-4" strokeWidth={1.8} />
-              </button>
-              <button
-                className="inline-flex items-center gap-1.5 text-[15px] font-medium leading-5 text-brand-700"
+              </Button>
+              <Button
+                className="h-auto gap-1.5 rounded-none px-0 text-[15px] font-medium leading-5 text-brand-700 hover:bg-transparent hover:text-brand-800"
                 type="button"
+                variant="ghost"
               >
                 Ask RailBondhu AI
                 <ArrowRight aria-hidden="true" className="size-4" strokeWidth={1.8} />
-              </button>
+              </Button>
             </div>
 
             <div className="mt-5 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-ink-200 pb-5 pt-5">

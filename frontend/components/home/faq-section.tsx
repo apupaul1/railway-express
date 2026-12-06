@@ -1,6 +1,12 @@
 import { ArrowRight, Minus, Plus } from "lucide-react"
 
 import { Container } from "@/components/home/container"
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion"
 
 const faqs = [
   {
@@ -8,11 +14,31 @@ const faqs = [
     answer:
       "Yes. Seats are held for you the moment you continue to payment, and we never sell more seats than a class has. If payment fails or you cancel, the seats are released for others.",
   },
-  { question: "What is a PNR?" },
-  { question: "Which payment methods are supported?" },
-  { question: "How many seats can I book at once?" },
-  { question: "Can I pick my coach and seat number?" },
-  { question: "How can I get real-time help?" },
+  {
+    question: "What is a PNR?",
+    answer:
+      "Your PNR is the six-character reference created when a booking is confirmed. It links your ticket, passengers and payment.",
+  },
+  {
+    question: "Which payment methods are supported?",
+    answer:
+      "bKash, Nagad, Rocket, Visa, Mastercard, AMEX and most Bangladeshi bank accounts through SSLCommerz.",
+  },
+  {
+    question: "How many seats can I book at once?",
+    answer:
+      "Up to 4 passengers per booking. Book again for the same train if you need more seats.",
+  },
+  {
+    question: "Can I pick my coach and seat number?",
+    answer:
+      "Seats are assigned automatically when you book, so the seat is held atomically. Your coach and seat number appear on the ticket.",
+  },
+  {
+    question: "How can I get real-time help?",
+    answer:
+      "RailBondhu AI is available 24/7. For booking-specific help, open My bookings or contact the help centre.",
+  },
 ]
 
 export function FaqSection() {
@@ -39,39 +65,38 @@ export function FaqSection() {
           </a>
         </div>
 
-        <div>
-          {faqs.map((faq, index) => {
-            const isOpen = index === 0
-
-            return (
-              <div className="border-b border-ink-200 py-6" key={faq.question}>
-                <div className="flex items-start justify-between gap-6">
-                  <h3 className="text-[17px] font-medium leading-6 text-ink-900">
-                    {faq.question}
-                  </h3>
-                  {isOpen ? (
-                    <Minus
-                      aria-hidden="true"
-                      className="mt-0 size-6 shrink-0 text-ink-900"
-                      strokeWidth={1.5}
-                    />
-                  ) : (
-                    <Plus
-                      aria-hidden="true"
-                      className="mt-0 size-6 shrink-0 text-ink-900"
-                      strokeWidth={1.5}
-                    />
-                  )}
-                </div>
-                {isOpen && faq.answer ? (
-                  <p className="mt-3 max-w-[672px] text-base leading-6 text-ink-600">
-                    {faq.answer}
-                  </p>
-                ) : null}
-              </div>
-            )
-          })}
-        </div>
+        <Accordion
+          className="w-full"
+          defaultValue={[faqs[0].question]}
+          multiple={false}
+        >
+          {faqs.map((faq) => (
+            <AccordionItem
+              className="border-b border-ink-200"
+              key={faq.question}
+              value={faq.question}
+            >
+              <AccordionTrigger className="group/accordion-trigger items-start gap-6 rounded-none border-0 px-0 pb-6 pt-6 text-[17px] font-medium leading-6 text-ink-900 hover:no-underline aria-expanded:pb-0 [&_[data-slot=accordion-trigger-icon]]:hidden">
+                {faq.question}
+                <span className="shrink-0 text-ink-900">
+                  <Plus
+                    aria-hidden="true"
+                    className="size-6 group-aria-expanded/accordion-trigger:hidden"
+                    strokeWidth={1.5}
+                  />
+                  <Minus
+                    aria-hidden="true"
+                    className="hidden size-6 group-aria-expanded/accordion-trigger:block"
+                    strokeWidth={1.5}
+                  />
+                </span>
+              </AccordionTrigger>
+              <AccordionContent className="pb-6 pt-3 text-base leading-6 text-ink-600">
+                <p className="max-w-[672px]">{faq.answer}</p>
+              </AccordionContent>
+            </AccordionItem>
+          ))}
+        </Accordion>
       </Container>
     </section>
   )

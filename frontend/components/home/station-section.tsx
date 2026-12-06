@@ -2,58 +2,74 @@ import Image from "next/image"
 import { ArrowRight, ChevronRight } from "lucide-react"
 
 import { Container } from "@/components/home/container"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
-const departures = [
+type Departure = {
+  time: string
+  train: string
+  destination: string
+  seats: string
+  tone: "available" | "limited" | "soldout"
+  group: string
+}
+
+const departures: Departure[] = [
   {
     time: "06:15",
     train: "Parjotak Express",
     destination: "to Cox's Bazar",
     seats: "212 seats",
-    tone: "available" as const,
+    tone: "available",
+    group: "coxs-bazar",
   },
   {
     time: "06:40",
     train: "Parabat Express",
     destination: "to Sylhet",
     seats: "88 seats",
-    tone: "available" as const,
+    tone: "available",
+    group: "sylhet",
   },
   {
     time: "07:00",
     train: "Sonar Bangla Express",
     destination: "to Chattogram",
     seats: "9 left",
-    tone: "limited" as const,
+    tone: "limited",
+    group: "chattogram",
   },
   {
     time: "14:45",
     train: "Silk City Express",
     destination: "to Rajshahi",
     seats: "140 seats",
-    tone: "available" as const,
+    tone: "available",
+    group: "rajshahi",
   },
   {
     time: "16:30",
     train: "Subarna Express",
     destination: "to Chattogram",
     seats: "Sold out",
-    tone: "soldout" as const,
+    tone: "soldout",
+    group: "chattogram",
   },
   {
     time: "22:30",
     train: "Cox's Bazar Express",
     destination: "to Cox's Bazar",
     seats: "42 seats",
-    tone: "available" as const,
+    tone: "available",
+    group: "coxs-bazar",
   },
 ]
 
 const filters = [
-  { label: "All", count: 6, active: true },
-  { label: "Chattogram", count: 2 },
-  { label: "Cox's Bazar", count: 2 },
-  { label: "Sylhet", count: 1 },
-  { label: "Rajshahi", count: 1 },
+  { key: "all", label: "All", count: 6 },
+  { key: "chattogram", label: "Chattogram", count: 2 },
+  { key: "coxs-bazar", label: "Cox's Bazar", count: 2 },
+  { key: "sylhet", label: "Sylhet", count: 1 },
+  { key: "rajshahi", label: "Rajshahi", count: 1 },
 ]
 
 const boardingNotes = [
@@ -74,6 +90,46 @@ const boardingNotes = [
     body: "Many trains also stop at Dhaka Airport (Biman Bandar). Your ticket names your boarding station.",
   },
 ]
+
+function DepartureRows({ items }: { items: Departure[] }) {
+  return (
+    <>
+      {items.map((departure) => (
+        <div
+          className="grid grid-cols-[52px_minmax(0,1fr)_auto_18px] items-center gap-2 border-b border-ink-200 px-2 py-[13px] sm:grid-cols-[68px_minmax(0,1fr)_200px_18px] sm:gap-0 sm:px-3"
+          key={departure.time}
+        >
+          <span className="text-xl font-medium leading-7 text-ink-900">
+            {departure.time}
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-[15px] font-medium leading-5 text-ink-900">
+              {departure.train}
+            </span>
+            <span className="block truncate text-sm leading-5 text-ink-600">
+              {departure.destination}
+            </span>
+          </span>
+          <span className="flex items-center gap-1.5 whitespace-nowrap text-sm leading-5 text-ink-600">
+            <span
+              className={
+                departure.tone === "available"
+                  ? "size-1.5 shrink-0 rounded-full bg-success-600"
+                  : "size-1.5 shrink-0 rounded-full bg-ink-900"
+              }
+            />
+            {departure.seats}
+          </span>
+          <ChevronRight
+            aria-hidden="true"
+            className="size-[18px] text-ink-900"
+            strokeWidth={1.6}
+          />
+        </div>
+      ))}
+    </>
+  )
+}
 
 function DeparturesBoard() {
   return (
@@ -97,65 +153,39 @@ function DeparturesBoard() {
         </a>
       </div>
 
-      <div className="mt-4 flex gap-6 overflow-x-auto border-b border-ink-200">
-        {filters.map((filter) => (
-          <span
-            className={
-              filter.active
-                ? "-mb-px flex shrink-0 items-baseline gap-1.5 border-b-2 border-brand-700 pb-[11px] text-[15px] font-medium leading-5 text-ink-900"
-                : "flex shrink-0 items-baseline gap-1.5 pb-3 text-[15px] leading-5 text-ink-600"
-            }
-            key={filter.label}
-          >
-            {filter.label}
-            <span
-              className={
-                filter.active
-                  ? "text-[13px] leading-4 text-brand-700"
-                  : "text-[13px] leading-4 text-ink-400"
-              }
+      <Tabs className="mt-4 min-w-0" defaultValue="all">
+        <TabsList
+          className="h-auto w-full justify-start gap-6 overflow-x-auto rounded-none border-b border-ink-200 bg-transparent p-0 group-data-horizontal/tabs:h-auto"
+          variant="line"
+        >
+          {filters.map((filter) => (
+            <TabsTrigger
+              className="group/trigger h-auto flex-none rounded-none bg-transparent px-0 pb-[11px] text-[15px] font-medium leading-5 text-ink-600 after:bg-brand-700 hover:text-ink-900 data-active:bg-transparent data-active:text-ink-900 group-data-horizontal/tabs:h-auto group-data-horizontal/tabs:after:bottom-[-1px]"
+              key={filter.key}
+              value={filter.key}
             >
-              {filter.count}
-            </span>
-          </span>
-        ))}
-      </div>
+              {filter.label}
+              <span className="text-[13px] leading-4 text-ink-400 group-data-active/trigger:text-brand-700">
+                {filter.count}
+              </span>
+            </TabsTrigger>
+          ))}
+        </TabsList>
 
-      <div>
-        {departures.map((departure) => (
-          <div
-            className="grid grid-cols-[52px_minmax(0,1fr)_auto_18px] items-center gap-2 border-b border-ink-200 px-2 py-[13px] sm:grid-cols-[68px_minmax(0,1fr)_200px_18px] sm:gap-0 sm:px-3"
-            key={departure.time}
-          >
-            <span className="text-xl font-medium leading-7 text-ink-900">
-              {departure.time}
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-[15px] font-medium leading-5 text-ink-900">
-                {departure.train}
-              </span>
-              <span className="block truncate text-sm leading-5 text-ink-600">
-                {departure.destination}
-              </span>
-            </span>
-            <span className="flex items-center gap-1.5 whitespace-nowrap text-sm leading-5 text-ink-600">
-              <span
-                className={
-                  departure.tone === "available"
-                    ? "size-1.5 shrink-0 rounded-full bg-success-600"
-                    : "size-1.5 shrink-0 rounded-full bg-ink-900"
-                }
-              />
-              {departure.seats}
-            </span>
-            <ChevronRight
-              aria-hidden="true"
-              className="size-[18px] text-ink-900"
-              strokeWidth={1.6}
+        {filters.map((filter) => (
+          <TabsContent className="flex-none" key={filter.key} value={filter.key}>
+            <DepartureRows
+              items={
+                filter.key === "all"
+                  ? departures
+                  : departures.filter(
+                      (departure) => departure.group === filter.key
+                    )
+              }
             />
-          </div>
+          </TabsContent>
         ))}
-      </div>
+      </Tabs>
 
       <p className="mt-4 text-[13px] leading-5 text-ink-500">
         Sample schedule for layout. Times and seats come from the live trips
