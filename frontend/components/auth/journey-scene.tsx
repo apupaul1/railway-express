@@ -4,7 +4,11 @@ import * as React from "react"
 import { Lottie, type LottieHandle } from "lottie-react"
 import { Pause, Play } from "lucide-react"
 
-import animationData from "@/lib/lottie/train-journey.json"
+import animationData from "@/lib/lottie/night-train.json"
+
+// When motion is reduced, hold the middle of the clip so the still frame
+// shows the train on the viaduct rather than the empty opening shot.
+const stillFrame = Math.floor(animationData.op / 2)
 
 function subscribeToReducedMotion(onChange: () => void) {
   const query = window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -40,13 +44,16 @@ export function JourneyScene() {
     lottieRef.current?.pause()
 
     if (reduceMotion) {
-      lottieRef.current?.seek(0)
+      lottieRef.current?.seek(stillFrame)
     }
   }, [reduceMotion, shouldPlay])
 
   return (
     <>
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[180%] brightness-75"
+      >
         <Lottie
           autoplay={false}
           className="h-full w-full"
@@ -58,7 +65,11 @@ export function JourneyScene() {
             ready: () => {
               if (!shouldPlay) {
                 lottieRef.current?.pause()
-                lottieRef.current?.seek(0)
+
+                if (reduceMotion) {
+                  lottieRef.current?.seek(stillFrame)
+                }
+
                 return
               }
 
@@ -67,6 +78,12 @@ export function JourneyScene() {
           }}
         />
       </div>
+
+      {/* Recolours the borrowed scene to the brand green without touching the file. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-brand-600 mix-blend-color"
+      />
 
       {reduceMotion ? null : (
         <button
