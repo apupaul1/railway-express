@@ -81,6 +81,9 @@ no business logic; services import no Express types; models hold no HTTP or busi
 Middleware authenticates; services authorize. Cross-module calls go through the other module's
 service, never its model (ADR-0011, ADR-0018).
 
+Frontend: shared/domain types live in `frontend/types/`, dummy data in `frontend/data/`, and
+pages declare Next.js `Metadata`. Component-local prop types stay inline.
+
 ## Work protocol
 
 1. Inspect existing code and docs first.

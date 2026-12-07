@@ -1,26 +1,25 @@
-import { DM_Sans, Geist_Mono, Noto_Sans_Bengali } from "next/font/google"
-
+import { Fira_Sans, Noto_Sans_Bengali } from "next/font/google"
+import type { Metadata } from "next"
 import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
 import { cn } from "@/lib/utils"
 
-const fontMono = Geist_Mono({
-  subsets: ["latin"],
-  variable: "--font-mono",
-})
-
-const dmSans = DM_Sans({
+const firaSans = Fira_Sans({
   subsets: ["latin"],
   variable: "--font-sans",
+  weight: ["400", "500"],
 })
-
-
 
 const notoBengali = Noto_Sans_Bengali({
   subsets: ["bengali"],
   weight: ["400", "500"],
   variable: "--font-noto-bengali",
 })
+
+export const metadata: Metadata = {
+  title: "RailBondhu",
+  description: "Booking ticket easily with railbondhu",
+}
 
 export default function RootLayout({
   children,
@@ -33,10 +32,9 @@ export default function RootLayout({
       suppressHydrationWarning
       className={cn(
         "antialiased",
-        fontMono.variable,
         "font-sans",
-        dmSans.className,
-        notoBengali.variable
+        firaSans.className,
+        notoBengali.className
       )}
     >
       <body>

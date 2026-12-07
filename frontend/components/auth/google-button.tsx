@@ -26,11 +26,11 @@ function GoogleIcon({ className }: { className?: string }) {
 export function GoogleButton() {
   return (
     <Button
-      className="h-12 w-full gap-3 rounded-[10px] border-ink-300 bg-white text-[15px] font-medium text-ink-900 hover:bg-ink-50"
+      className="h-12 w-full gap-3 rounded-xl border-ink-300 bg-white text-sm font-medium text-ink-900 hover:bg-ink-50"
       type="button"
       variant="outline"
     >
-      <GoogleIcon className="size-[18px]" />
+      <GoogleIcon className="size-4.5" />
       Continue with Google
     </Button>
   )

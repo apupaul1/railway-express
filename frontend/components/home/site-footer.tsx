@@ -6,80 +6,37 @@ import { Container } from "@/components/home/container"
 import { PaymentLogo } from "@/components/home/payment-mark"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-
-const footerColumns = [
-  {
-    title: "Travel",
-    links: [
-      { label: "Search trains", href: "/#search" },
-      { label: "My bookings", href: "/my-bookings" },
-      { label: "Create an account", href: "/sign-up" },
-    ],
-  },
-  {
-    title: "Popular routes",
-    links: [
-      { label: "Dhaka → Chattogram", href: "/#popular-routes" },
-      { label: "Dhaka → Cox's Bazar", href: "/#popular-routes" },
-      { label: "Dhaka → Sylhet", href: "/#popular-routes" },
-      { label: "Dhaka → Rajshahi", href: "/#popular-routes" },
-    ],
-  },
-  {
-    title: "Help",
-    links: [
-      { label: "How it works", href: "/#how-it-works" },
-      { label: "FAQ", href: "/#faq" },
-      { label: "Refund policy", href: "/refund-policy" },
-    ],
-  },
-  {
-    title: "Company",
-    links: [
-      { label: "Privacy policy", href: "/privacy" },
-      { label: "Terms of service", href: "/terms" },
-    ],
-  },
-]
-
-const paymentBrands = [
-  "bkash",
-  "nagad",
-  "rocket",
-  "visa",
-  "mastercard",
-  "amex",
-  "netbanking",
-] as const
+import { paymentBrands } from "@/data/home"
+import { footerColumns } from "@/data/navigation"
 
 export function SiteFooter() {
   return (
     <footer className="border-t border-ink-200 bg-white">
-      <Container className="pt-14 lg:pb-8 lg:pt-[81px]">
-        <div className="grid gap-10 lg:grid-cols-[420px_460px] lg:justify-between lg:gap-12">
-          <div>
+      <Container className="pt-14 lg:pt-20.25 lg:pb-8">
+        <div className="flex flex-col gap-10 lg:flex-row lg:justify-between lg:gap-12">
+          <div className="lg:w-105">
             <Link
               aria-label="RailBondhu home"
               className="inline-flex items-center gap-2.5"
               href="/"
             >
               <BrandMark className="size-7" tone="light" />
-              <span className="text-xl font-medium leading-7 tracking-[-0.02em] text-ink-900">
+              <span className="text-xl leading-7 font-medium tracking-tight text-ink-900">
                 RailBondhu
               </span>
             </Link>
-            <p className="mt-4 max-w-[400px] text-base leading-6 tracking-[-0.01em] text-ink-600">
+            <p className="mt-4 max-w-100 text-base leading-6 text-ink-600">
               Book intercity train seats across Bangladesh in a few taps.
               Real-time seat availability, secure payment and an instant PNR
               ticket.
             </p>
           </div>
 
-          <div>
-            <h2 className="text-[17px] font-medium leading-6 tracking-[-0.02em] text-ink-900">
+          <div className="lg:w-115">
+            <h2 className="text-lg leading-6 font-medium tracking-tight text-ink-900">
               Eid and holiday rush alerts
             </h2>
-            <p className="mt-2 max-w-[460px] text-sm leading-5 text-ink-600 lg:min-h-10">
+            <p className="mt-2 max-w-115 text-sm leading-5 text-ink-600 lg:min-h-10">
               One email when booking opens for the busiest travel days. Nothing
               else.
             </p>
@@ -88,33 +45,43 @@ export function SiteFooter() {
                 Email address
               </label>
               <Input
-                className="h-12 w-full max-w-[280px] rounded-lg border-ink-300 bg-white px-4 text-base text-ink-900 placeholder:text-ink-500 focus-visible:border-brand-500 focus-visible:ring-2 focus-visible:ring-brand-200 md:text-base"
+                className="h-12 w-full max-w-70 rounded-lg border-ink-300 bg-white px-4 text-base text-ink-900 placeholder:text-ink-500 focus-visible:border-brand-500 focus-visible:ring-2 focus-visible:ring-brand-200 md:text-base"
                 id="newsletter-email"
                 placeholder="Email address"
                 type="email"
               />
               <Button
-                className="h-[52px] w-[119px] gap-2 rounded-lg px-3 text-base hover:bg-brand-800"
+                className="h-13 w-29.75 gap-2 rounded-lg px-3 text-base hover:bg-brand-800"
                 type="button"
               >
                 Subscribe
-                <ArrowRight aria-hidden="true" className="size-4" strokeWidth={1.8} />
+                <ArrowRight
+                  aria-hidden="true"
+                  className="size-4"
+                  strokeWidth={1.8}
+                />
               </Button>
             </div>
           </div>
         </div>
 
-        <div className="mt-12 grid gap-8 border-t border-ink-200 pt-10 sm:grid-cols-2 xl:grid-cols-[190px_220px_190px_190px_280px] xl:gap-x-8 xl:border-t xl:pb-12 xl:pt-[41px]">
-          {footerColumns.map((column) => (
-            <nav aria-label={column.title} key={column.title}>
-              <h3 className="text-[13px] font-medium leading-4 text-ink-600">
+        <div className="mt-12 grid gap-8 border-t border-ink-200 pt-10 sm:grid-cols-2 xl:flex xl:gap-x-8 xl:border-t xl:pt-10.25 xl:pb-12">
+          {footerColumns.map((column, index) => (
+            <nav
+              aria-label={column.title}
+              className={
+                index === 1 ? "xl:w-55 xl:shrink-0" : "xl:w-47.5 xl:shrink-0"
+              }
+              key={column.title}
+            >
+              <h3 className="text-xs leading-4 font-medium text-ink-600">
                 {column.title}
               </h3>
               <ul className="mt-3 space-y-3">
                 {column.links.map((link) => (
                   <li key={link.label}>
                     <Link
-                      className="text-base leading-6 tracking-[-0.01em] text-ink-900 transition-colors hover:text-brand-700"
+                      className="text-base leading-6 text-ink-900 transition-colors hover:text-brand-700"
                       href={link.href}
                     >
                       {link.label}
@@ -125,14 +92,14 @@ export function SiteFooter() {
             </nav>
           ))}
 
-          <div className="border-t border-ink-200 pt-8 sm:col-span-2 xl:col-span-1 xl:border-l xl:border-t-0 xl:pl-[41px] xl:pt-0">
-            <h3 className="text-[13px] font-medium leading-4 text-ink-600">
+          <div className="border-t border-ink-200 pt-8 sm:col-span-2 xl:w-70 xl:shrink-0 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-10.25">
+            <h3 className="text-xs leading-4 font-medium text-ink-600">
               Support
             </h3>
             <ul className="mt-3 space-y-3">
               <li>
                 <Link
-                  className="text-base leading-6 tracking-[-0.01em] text-ink-900 transition-colors hover:text-brand-700"
+                  className="text-base leading-6 text-ink-900 transition-colors hover:text-brand-700"
                   href="/#faq"
                 >
                   RailBondhu AI · 24/7
@@ -140,7 +107,7 @@ export function SiteFooter() {
               </li>
               <li>
                 <Link
-                  className="text-base leading-6 tracking-[-0.01em] text-ink-900 transition-colors hover:text-brand-700"
+                  className="text-base leading-6 text-ink-900 transition-colors hover:text-brand-700"
                   href="/#faq"
                 >
                   Help centre
@@ -148,13 +115,13 @@ export function SiteFooter() {
               </li>
               <li>
                 <a
-                  className="text-base leading-6 tracking-[-0.01em] text-ink-900 transition-colors hover:text-brand-700"
+                  className="text-base leading-6 text-ink-900 transition-colors hover:text-brand-700"
                   href="mailto:support@railbondhu.com"
                 >
                   support@railbondhu.com
                 </a>
               </li>
-              <li className="flex flex-wrap gap-x-4 gap-y-1 text-base leading-6 tracking-[-0.01em] text-ink-600">
+              <li className="flex flex-wrap gap-x-4 gap-y-1 text-base leading-6 text-ink-600">
                 <span className="transition-colors hover:text-brand-700">
                   Facebook
                 </span>
@@ -171,7 +138,7 @@ export function SiteFooter() {
 
         <div className="flex flex-col gap-4 border-t border-ink-200 py-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-4">
-            <span className="text-[13px] font-medium leading-4 text-ink-600">
+            <span className="text-xs leading-4 font-medium text-ink-600">
               Payments
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -190,8 +157,8 @@ export function SiteFooter() {
       <div className="bg-ink-50">
         <Container className="flex flex-col gap-2 py-5 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm leading-5 text-ink-600">
-            © 2026 RailBondhu. Independent booking platform, not affiliated
-            with Bangladesh Railway.
+            © 2026 RailBondhu. Independent booking platform, not affiliated with
+            Bangladesh Railway.
           </p>
           <p className="text-sm leading-5 text-ink-600">
             Photos: Wikimedia Commons contributors (CC BY-SA / CC BY / CC0)

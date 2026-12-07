@@ -31,9 +31,9 @@ export function PasswordInput({
         variant="ghost"
       >
         {visible ? (
-          <EyeOff aria-hidden="true" className="size-[18px]" />
+          <EyeOff aria-hidden="true" className="size-4.5" />
         ) : (
-          <Eye aria-hidden="true" className="size-[18px]" />
+          <Eye aria-hidden="true" className="size-4.5" />
         )}
       </Button>
     </div>

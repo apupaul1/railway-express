@@ -1,23 +1,30 @@
 import Image from "next/image"
 
 import { cn } from "@/lib/utils"
-
-export type PaymentBrand =
-  | "bkash"
-  | "nagad"
-  | "rocket"
-  | "visa"
-  | "mastercard"
-  | "amex"
-  | "netbanking"
+import type { PaymentBrand } from "@/types/home"
 
 const imageMarks: Record<
   "bkash" | "nagad" | "rocket",
   { src: string; alt: string; width: number; height: number }
 > = {
-  bkash: { src: "/images/pay-bkash.png", alt: "bKash", width: 1875, height: 858 },
-  nagad: { src: "/images/pay-nagad.png", alt: "Nagad", width: 1876, height: 658 },
-  rocket: { src: "/images/pay-rocket.png", alt: "Rocket", width: 1875, height: 1184 },
+  bkash: {
+    src: "/images/pay-bkash.png",
+    alt: "bKash",
+    width: 1875,
+    height: 858,
+  },
+  nagad: {
+    src: "/images/pay-nagad.png",
+    alt: "Nagad",
+    width: 1876,
+    height: 658,
+  },
+  rocket: {
+    src: "/images/pay-rocket.png",
+    alt: "Rocket",
+    width: 1875,
+    height: 1184,
+  },
 }
 
 const markLabels: Record<PaymentBrand, string> = {
@@ -42,7 +49,9 @@ export function PaymentMark({
   if (brand === "bkash" || brand === "nagad" || brand === "rocket") {
     const mark = imageMarks[brand]
     return (
-      <span className={cn("inline-flex items-center justify-center", className)}>
+      <span
+        className={cn("inline-flex items-center justify-center", className)}
+      >
         <Image
           alt={label}
           className="h-full w-full object-contain"
@@ -144,13 +153,13 @@ export function PaymentMark({
 }
 
 const framedMarkSizes: Record<PaymentBrand, string> = {
-  bkash: "h-[11px] w-[24px]",
-  nagad: "h-[9px] w-[24px]",
-  rocket: "h-[13px] w-[21px]",
-  visa: "h-[9px] w-[26px]",
-  mastercard: "h-[13px] w-[22px]",
-  amex: "h-[13px] w-[19px]",
-  netbanking: "h-[13px] w-[13px] text-ink-500",
+  bkash: "h-2.75 w-6",
+  nagad: "h-2.25 w-6",
+  rocket: "h-3.25 w-5.25",
+  visa: "h-2.25 w-6.5",
+  mastercard: "h-3.25 w-5.5",
+  amex: "h-3.25 w-4.75",
+  netbanking: "size-3.25 text-ink-500",
 }
 
 export function PaymentLogo({
@@ -163,7 +172,7 @@ export function PaymentLogo({
   return (
     <span
       className={cn(
-        "inline-flex h-6 w-[34px] shrink-0 items-center justify-center rounded-[4px] border border-ink-100 bg-white",
+        "inline-flex h-6 w-8.5 shrink-0 items-center justify-center rounded border border-ink-100 bg-white",
         className
       )}
     >

@@ -21,8 +21,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { validateSignUp } from "@/lib/auth-validation"
 import { cn } from "@/lib/utils"
-
-type FieldName = "name" | "email" | "password" | "confirmPassword"
+import type { AuthField } from "@/types/auth"
 
 const initialValues = {
   name: "",
@@ -34,7 +33,7 @@ const initialValues = {
 export function SignUpForm() {
   const [values, setValues] = React.useState(initialValues)
   const [touched, setTouched] = React.useState<
-    Partial<Record<FieldName, boolean>>
+    Partial<Record<AuthField, boolean>>
   >({})
   const [submitted, setSubmitted] = React.useState(false)
   const [validated, setValidated] = React.useState(false)
@@ -49,12 +48,12 @@ export function SignUpForm() {
     submitted || touched.confirmPassword ? errors.confirmPassword : undefined
   const errorCount = Object.keys(errors).length
 
-  function updateValue(field: FieldName, value: string) {
+  function updateValue(field: AuthField, value: string) {
     setValues((current) => ({ ...current, [field]: value }))
     setValidated(false)
   }
 
-  function markTouched(field: FieldName) {
+  function markTouched(field: AuthField) {
     setTouched((current) => ({ ...current, [field]: true }))
   }
 
@@ -77,10 +76,10 @@ export function SignUpForm() {
 
   return (
     <div>
-      <h1 className="text-[34px] leading-[1.08] font-medium tracking-[-0.03em] text-ink-900 sm:text-[38px]">
+      <h1 className="text-4xl leading-none font-medium tracking-tight text-ink-900">
         Create your account
       </h1>
-      <p className="mt-3 text-base leading-7 tracking-[-0.01em] text-ink-600">
+      <p className="mt-3 text-base leading-7 text-ink-600">
         One account keeps every booking, PNR and seat detail in one place.
       </p>
 

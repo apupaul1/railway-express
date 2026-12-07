@@ -20,13 +20,12 @@ import {
 import { Input } from "@/components/ui/input"
 import { validateSignIn } from "@/lib/auth-validation"
 import { cn } from "@/lib/utils"
-
-type FieldName = "email" | "password"
+import type { SignInField } from "@/types/auth"
 
 export function SignInForm() {
   const [values, setValues] = React.useState({ email: "", password: "" })
   const [touched, setTouched] = React.useState<
-    Partial<Record<FieldName, boolean>>
+    Partial<Record<SignInField, boolean>>
   >({})
   const [submitted, setSubmitted] = React.useState(false)
   const [validated, setValidated] = React.useState(false)
@@ -37,12 +36,12 @@ export function SignInForm() {
   const passwordError =
     submitted || touched.password ? errors.password : undefined
 
-  function updateValue(field: FieldName, value: string) {
+  function updateValue(field: SignInField, value: string) {
     setValues((current) => ({ ...current, [field]: value }))
     setValidated(false)
   }
 
-  function markTouched(field: FieldName) {
+  function markTouched(field: SignInField) {
     setTouched((current) => ({ ...current, [field]: true }))
   }
 
@@ -65,10 +64,10 @@ export function SignInForm() {
 
   return (
     <div>
-      <h1 className="text-[34px] leading-[1.08] font-medium tracking-[-0.03em] text-ink-900 sm:text-[38px]">
+      <h1 className="text-4xl leading-none font-medium tracking-tight text-ink-900">
         Sign in
       </h1>
-      <p className="mt-3 text-base leading-7 tracking-[-0.01em] text-ink-600">
+      <p className="mt-3 text-base leading-7 text-ink-600">
         Welcome back. Your bookings, PNRs and seat details are right where you
         left them.
       </p>

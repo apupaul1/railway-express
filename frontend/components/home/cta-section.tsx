@@ -8,8 +8,8 @@ export function CtaSection() {
   return (
     <section className="overflow-hidden bg-white py-16 lg:py-16">
       <Container>
-        <div className="relative lg:h-[484px] lg:pt-[17px]">
-          <div className="relative h-[300px] w-full overflow-hidden bg-ink-100 sm:h-[380px] lg:absolute lg:right-0 lg:top-0 lg:h-[600px] lg:w-[820px]">
+        <div className="relative lg:h-121 lg:pt-4.25">
+          <div className="relative h-75 w-full overflow-hidden bg-ink-100 sm:h-95 lg:absolute lg:top-0 lg:right-0 lg:h-150 lg:w-205">
             <Image
               alt="Subarna Express arriving at a platform with passengers waiting"
               className="object-cover"
@@ -19,38 +19,46 @@ export function CtaSection() {
             />
           </div>
 
-          <div className="relative z-10 mx-4 -mt-16 border border-ink-200 bg-white p-6 shadow-[0_24px_60px_-30px_rgba(17,17,17,0.35)] sm:mx-8 sm:p-8 lg:mx-0 lg:mt-0 lg:min-h-[451px] lg:w-[460px] lg:p-[41px] lg:pb-[41px] lg:shadow-none">
-            <p className="text-[13px] font-medium leading-4 text-brand-700">
+          <div className="relative z-10 mx-4 -mt-16 border border-ink-200 bg-white p-6 shadow-2xl sm:mx-8 sm:p-8 lg:mx-0 lg:mt-0 lg:min-h-112.75 lg:w-115 lg:p-10.25 lg:pb-10.25 lg:shadow-none">
+            <p className="text-xs leading-4 font-medium text-brand-700">
               Book your next trip
             </p>
-            <h2 className="mt-5 text-balance text-[34px] font-medium leading-[1.1] tracking-[-0.03em] text-ink-900 sm:text-[40px] lg:text-[48px] lg:leading-[52px]">
+            <h2 className="mt-5 text-4xl leading-none font-medium tracking-tight text-balance text-ink-900 lg:text-5xl lg:leading-13">
               Skip the queue at the counter.
             </h2>
-            <p className="mt-5 text-base leading-6 tracking-[-0.01em] text-ink-600">
+            <p className="mt-5 text-base leading-6 text-ink-600">
               See live seats in every class, pay through SSLCommerz and get your
               PNR in minutes.
             </p>
 
             <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">
               <Button
-                className="h-[52px] w-[170px] justify-between gap-2 rounded-[10px] px-4 text-[15px] hover:bg-brand-800"
+                className="h-13 w-42.5 justify-between gap-2 rounded-xl px-4 text-sm hover:bg-brand-800"
                 type="button"
               >
                 Search trains
-                <ArrowRight aria-hidden="true" className="size-4" strokeWidth={1.8} />
+                <ArrowRight
+                  aria-hidden="true"
+                  className="size-4"
+                  strokeWidth={1.8}
+                />
               </Button>
               <Button
-                className="h-auto gap-1.5 rounded-none px-0 text-[15px] font-medium leading-5 text-brand-700 hover:bg-transparent hover:text-brand-800"
+                className="h-auto gap-1.5 rounded-none px-0 text-sm leading-5 font-medium text-brand-700 hover:bg-transparent hover:text-brand-800"
                 type="button"
                 variant="ghost"
               >
                 Ask RailBondhu AI
-                <ArrowRight aria-hidden="true" className="size-4" strokeWidth={1.8} />
+                <ArrowRight
+                  aria-hidden="true"
+                  className="size-4"
+                  strokeWidth={1.8}
+                />
               </Button>
             </div>
 
-            <div className="mt-5 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-ink-200 pb-5 pt-5">
-              <span className="text-xl font-medium leading-7 tracking-[-0.02em] text-ink-900">
+            <div className="mt-5 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-ink-200 pt-5 pb-5">
+              <span className="text-xl leading-7 font-medium tracking-tight text-ink-900">
                 From ৳695
               </span>
               <span className="text-sm leading-5 text-ink-600">

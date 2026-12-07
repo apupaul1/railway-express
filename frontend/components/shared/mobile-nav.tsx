@@ -13,11 +13,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet"
 import { cn } from "@/lib/utils"
-
-type NavigationLink = {
-  href: string
-  label: string
-}
+import type { NavigationLink } from "@/types/navigation"
 
 export function MobileNav({ links }: { links: NavigationLink[] }) {
   const [open, setOpen] = React.useState(false)
@@ -34,12 +30,9 @@ export function MobileNav({ links }: { links: NavigationLink[] }) {
           />
         }
       >
-        <Menu aria-hidden="true" className="size-[22px]" strokeWidth={2} />
+        <Menu aria-hidden="true" className="size-5.5" strokeWidth={2} />
       </SheetTrigger>
-      <SheetContent
-        className="w-[min(20rem,calc(100vw-2rem))] gap-0 bg-white p-0"
-        side="right"
-      >
+      <SheetContent className="w-4/5 max-w-80 gap-0 bg-white p-0" side="right">
         <SheetHeader className="sr-only">
           <SheetTitle>Navigation</SheetTitle>
         </SheetHeader>
@@ -50,7 +43,7 @@ export function MobileNav({ links }: { links: NavigationLink[] }) {
                 key={label}
                 className={cn(
                   buttonVariants({ variant: "ghost" }),
-                  "h-auto justify-start rounded-lg px-3 py-3 text-[15px] font-medium text-ink-600 hover:bg-ink-50 hover:text-ink-900"
+                  "h-auto justify-start rounded-lg px-3 py-3 text-sm font-medium text-ink-600 hover:bg-ink-50 hover:text-ink-900"
                 )}
                 href={href}
                 onClick={() => setOpen(false)}
@@ -64,7 +57,7 @@ export function MobileNav({ links }: { links: NavigationLink[] }) {
             <Link
               className={cn(
                 buttonVariants({ variant: "ghost" }),
-                "h-11 rounded-lg text-[15px] font-medium text-ink-900 hover:bg-ink-50"
+                "h-11 rounded-lg text-sm font-medium text-ink-900 hover:bg-ink-50"
               )}
               href="/sign-in"
               onClick={() => setOpen(false)}
@@ -74,7 +67,7 @@ export function MobileNav({ links }: { links: NavigationLink[] }) {
             <Link
               className={cn(
                 buttonVariants({ variant: "outline" }),
-                "h-11 min-w-[87px] border-ink-300 bg-white text-[15px] font-medium text-ink-900 hover:bg-ink-50"
+                "h-11 min-w-21.75 border-ink-300 bg-white text-sm font-medium text-ink-900 hover:bg-ink-50"
               )}
               href="/sign-up"
               onClick={() => setOpen(false)}

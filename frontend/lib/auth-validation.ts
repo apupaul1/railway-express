@@ -1,6 +1,9 @@
-export type AuthField = "name" | "email" | "password" | "confirmPassword"
-
-export type AuthFieldErrors = Partial<Record<AuthField, string>>
+import type {
+  AuthField,
+  AuthFieldErrors,
+  SignInValues,
+  SignUpValues,
+} from "@/types/auth"
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -73,10 +76,7 @@ export function validateConfirmPassword(
   }
 }
 
-export function validateSignIn(values: {
-  email: string
-  password: string
-}): AuthFieldErrors {
+export function validateSignIn(values: SignInValues): AuthFieldErrors {
   const errors: AuthFieldErrors = {}
 
   addError(errors, "email", validateEmail(values.email))
@@ -85,12 +85,7 @@ export function validateSignIn(values: {
   return errors
 }
 
-export function validateSignUp(values: {
-  name: string
-  email: string
-  password: string
-  confirmPassword: string
-}): AuthFieldErrors {
+export function validateSignUp(values: SignUpValues): AuthFieldErrors {
   const errors: AuthFieldErrors = {}
 
   addError(errors, "name", validateName(values.name))

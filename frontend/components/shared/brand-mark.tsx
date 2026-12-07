@@ -1,11 +1,12 @@
 import { cn } from "@/lib/utils"
 
-type BrandMarkProps = {
+export function BrandMark({
+  className,
+  tone = "dark",
+}: {
   className?: string
   tone?: "dark" | "light"
-}
-
-export function BrandMark({ className, tone = "dark" }: BrandMarkProps) {
+}) {
   return (
     <svg
       aria-hidden="true"

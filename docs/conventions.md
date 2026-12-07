@@ -18,6 +18,14 @@ File roles: `*.routes.ts` (Express wiring), `*.controller.ts` (HTTP boundary),
 `*.service.ts` (business logic), `*.model.ts` (types + collection access),
 `*.validator.ts` (hand-written boundary validator, ADR-0015), `*.presenter.ts`, `*.errors.ts`.
 
+## Frontend structure
+
+- Shared and domain types live in `frontend/types/`; do not declare named data/domain types in
+  components. Component-local prop types stay inline.
+- Dummy/sample data lives in `frontend/data/`; components import it instead of embedding arrays.
+- Pages use the Next.js Metadata API (`export const metadata: Metadata`) for title and
+  description.
+
 ## Error envelope
 
 Every non-2xx response:

@@ -11,10 +11,7 @@ export function Container({
 }) {
   return (
     <div
-      className={cn(
-        "mx-auto w-full max-w-[1200px] px-5 sm:px-6 xl:px-0",
-        className
-      )}
+      className={cn("mx-auto w-full max-w-300 px-5 sm:px-6 xl:px-0", className)}
     >
       {children}
     </div>
