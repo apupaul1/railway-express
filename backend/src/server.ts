@@ -1,5 +1,17 @@
 import app from "./app.ts";
+import { connectToMongoDB } from "./config/db.ts";
+import config from "./config/index.ts";
 
-app.listen(5000, () => {
-  console.log(`Railway is going on ${5000}`);
-});
+const startServer = async () => {
+  try {
+    await connectToMongoDB();
+
+    app.listen(config.PORT, () => {
+      console.log(`Railway is running on ${config.PORT}`);
+    });
+  } catch (error) {
+    console.log(error);
+  }
+};
+
+startServer();
