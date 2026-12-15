@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import Link from "next/link"
 import { ArrowLeft, Check } from "lucide-react"
 
@@ -8,7 +9,7 @@ import { authAssurances } from "@/data/auth"
 export default function AuthLayout({
   children,
 }: {
-  children: React.ReactNode
+  children: ReactNode
 }) {
   return (
     <div className="grid min-h-svh bg-white lg:grid-cols-2">
@@ -84,8 +85,8 @@ export default function AuthLayout({
           </Link>
         </header>
 
-        <main className="flex flex-1 flex-col justify-center px-6 pt-2 pb-12 sm:px-10 lg:px-16 lg:pb-20">
-          <div className="mx-auto w-full max-w-100">{children}</div>
+        <main className="flex flex-1 flex-col justify-center px-6 pt-2 pb-8 sm:px-10 lg:px-16">
+          <div className="mx-auto w-full max-w-130">{children}</div>
         </main>
       </div>
     </div>

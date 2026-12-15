@@ -1,12 +1,10 @@
 "use client"
 
-import * as React from "react"
+import { useState, type FormEvent } from "react"
+import { User } from "lucide-react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 
-import {
-  authInputClassName,
-  authSubmitClassName,
-} from "@/components/auth/form-styles"
 import { GoogleButton } from "@/components/auth/google-button"
 import { PasswordInput } from "@/components/auth/password-input"
 import { Button } from "@/components/ui/button"
@@ -18,9 +16,12 @@ import {
   FieldLabel,
   FieldSeparator,
 } from "@/components/ui/field"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Input } from "@/components/ui/input"
+import { toast } from "sonner"
+
+import { authClient } from "@/lib/auth-client"
 import { validateSignUp } from "@/lib/auth-validation"
-import { cn } from "@/lib/utils"
 import type { AuthField } from "@/types/auth"
 
 const initialValues = {
@@ -28,58 +29,89 @@ const initialValues = {
   email: "",
   password: "",
   confirmPassword: "",
+  image: "",
 }
 
 export function SignUpForm() {
-  const [values, setValues] = React.useState(initialValues)
-  const [touched, setTouched] = React.useState<
-    Partial<Record<AuthField, boolean>>
-  >({})
-  const [submitted, setSubmitted] = React.useState(false)
-  const [validated, setValidated] = React.useState(false)
-  const formRef = React.useRef<HTMLFormElement>(null)
+  const router = useRouter()
+  const [values, setValues] = useState(initialValues)
+  const [touched, setTouched] = useState<Partial<Record<AuthField, boolean>>>(
+    {}
+  )
+  const [submitted, setSubmitted] = useState(false)
+  const [pending, setPending] = useState(false)
 
   const errors = validateSignUp(values)
-  const nameError = submitted || touched.name ? errors.name : undefined
-  const emailError = submitted || touched.email ? errors.email : undefined
-  const passwordError =
-    submitted || touched.password ? errors.password : undefined
-  const confirmPasswordError =
-    submitted || touched.confirmPassword ? errors.confirmPassword : undefined
   const errorCount = Object.keys(errors).length
+  const visibleError = (field: AuthField) =>
+    submitted || touched[field] ? errors[field] : undefined
+  const nameError = visibleError("name")
+  const emailError = visibleError("email")
+  const passwordError = visibleError("password")
+  const confirmPasswordError = visibleError("confirmPassword")
+  const imageError = visibleError("image")
+  const initials = values.name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word.charAt(0).toUpperCase())
+    .join("")
 
   function updateValue(field: AuthField, value: string) {
     setValues((current) => ({ ...current, [field]: value }))
-    setValidated(false)
   }
 
   function markTouched(field: AuthField) {
     setTouched((current) => ({ ...current, [field]: true }))
   }
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setSubmitted(true)
 
     if (errorCount > 0) {
-      setValidated(false)
+      const form = event.currentTarget
       requestAnimationFrame(() => {
-        formRef.current
-          ?.querySelector<HTMLInputElement>('[aria-invalid="true"]')
-          ?.focus()
+        form.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus()
       })
       return
     }
 
-    setValidated(true)
+    if (pending) {
+      return
+    }
+
+    setPending(true)
+    const { error } = await authClient.signUp.email({
+      name: values.name.trim(),
+      email: values.email.trim(),
+      password: values.password,
+      image: values.image.trim() || undefined,
+    })
+    setPending(false)
+
+    if (error) {
+      // Generic on purpose: never reveal whether the account already exists.
+      toast.error(
+        error.status === 429
+          ? "Too many attempts. Please wait a moment and try again."
+          : "We couldn't create your account. Check your details and try again."
+      )
+      return
+    }
+
+    toast.success("Account created. Welcome aboard!")
+    router.refresh()
+    router.push("/")
   }
 
   return (
     <div>
-      <h1 className="text-4xl leading-none font-medium tracking-tight text-ink-900">
+      <h1 className="text-2xl leading-none font-medium tracking-tight text-ink-900">
         Create your account
       </h1>
-      <p className="mt-3 text-base leading-7 text-ink-600">
+      <p className="mt-3 text-sm leading-7 text-ink-600">
         One account keeps every booking, PNR and seat detail in one place.
       </p>
 
@@ -92,24 +124,58 @@ export function SignUpForm() {
         </p>
       ) : null}
 
-      {validated ? (
-        <p
-          className="mt-6 rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-sm leading-5 text-brand-900"
-          role="status"
-        >
-          Validated. Account creation isn&apos;t wired up yet — this is a UI
-          preview.
-        </p>
-      ) : null}
-
-      <div className="mt-8">
+      <div className="mt-4">
         <GoogleButton />
       </div>
 
-      <FieldSeparator className="my-6">or</FieldSeparator>
+      <FieldSeparator className="my-4">or</FieldSeparator>
 
-      <form noValidate onSubmit={handleSubmit} ref={formRef}>
-        <FieldGroup>
+      <form noValidate onSubmit={handleSubmit}>
+        <FieldGroup className="grid grid-cols-1 md:grid-cols-2">
+          <Field
+            data-invalid={imageError ? "true" : undefined}
+            className="md:col-span-2"
+          >
+            <FieldLabel htmlFor="sign-up-image">
+              Profile image URL
+              <span className="font-normal text-ink-500">(optional)</span>
+            </FieldLabel>
+            <div className="flex items-center gap-3">
+              <Avatar aria-hidden="true" className="size-12 shrink-0">
+                <AvatarFallback>
+                  {initials ? (
+                    initials
+                  ) : (
+                    <User aria-hidden="true" className="size-5" />
+                  )}
+                </AvatarFallback>
+                <AvatarImage alt="" src={values.image.trim() || undefined} />
+              </Avatar>
+              <Input
+                aria-describedby={
+                  imageError ? "sign-up-image-error" : "sign-up-image-hint"
+                }
+                aria-invalid={imageError ? true : undefined}
+                id="sign-up-image"
+                inputMode="url"
+                name="image"
+                onBlur={() => markTouched("image")}
+                onChange={(event) => updateValue("image", event.target.value)}
+                placeholder="https://example.com/photo.jpg"
+                spellCheck={false}
+                type="url"
+                value={values.image}
+              />
+            </div>
+            {imageError ? null : (
+              <FieldDescription
+                className="text-ink-600"
+                id="sign-up-image-hint"
+              >
+              </FieldDescription>
+            )}
+            <FieldError id="sign-up-image-error">{imageError}</FieldError>
+          </Field>
           <Field data-invalid={nameError ? "true" : undefined}>
             <FieldLabel htmlFor="sign-up-name">
               Name
@@ -119,7 +185,6 @@ export function SignUpForm() {
               aria-describedby={nameError ? "sign-up-name-error" : undefined}
               aria-invalid={nameError ? true : undefined}
               autoComplete="name"
-              className={authInputClassName}
               id="sign-up-name"
               name="name"
               onBlur={() => markTouched("name")}
@@ -137,7 +202,6 @@ export function SignUpForm() {
               aria-invalid={emailError ? true : undefined}
               autoCapitalize="none"
               autoComplete="email"
-              className={authInputClassName}
               id="sign-up-email"
               inputMode="email"
               name="email"
@@ -151,7 +215,10 @@ export function SignUpForm() {
             <FieldError id="sign-up-email-error">{emailError}</FieldError>
           </Field>
 
-          <Field data-invalid={passwordError ? "true" : undefined}>
+          <Field
+            data-invalid={passwordError ? "true" : undefined}
+            className="md:col-span-2"
+          >
             <FieldLabel htmlFor="sign-up-password">Password</FieldLabel>
             <PasswordInput
               aria-describedby={
@@ -180,7 +247,10 @@ export function SignUpForm() {
             <FieldError id="sign-up-password-error">{passwordError}</FieldError>
           </Field>
 
-          <Field data-invalid={confirmPasswordError ? "true" : undefined}>
+          <Field
+            data-invalid={confirmPasswordError ? "true" : undefined}
+            className="md:col-span-2"
+          >
             <FieldLabel htmlFor="sign-up-confirm-password">
               Confirm password
             </FieldLabel>
@@ -207,8 +277,12 @@ export function SignUpForm() {
           </Field>
         </FieldGroup>
 
-        <Button className={cn(authSubmitClassName, "mt-6")} type="submit">
-          Create account
+        <Button
+          className="mt-6 w-full py-5"
+          disabled={pending}
+          type="submit"
+        >
+          {pending ? "Creating account…" : "Create account"}
         </Button>
       </form>
 

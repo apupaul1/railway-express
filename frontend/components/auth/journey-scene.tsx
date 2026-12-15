@@ -1,12 +1,12 @@
 "use client"
 
-import * as React from "react"
+import { useRef } from "react"
 import { Lottie, type LottieHandle } from "lottie-react"
 
 import animationData from "@/lib/lottie/night-train.json"
 
 export function JourneyScene() {
-  const lottieRef = React.useRef<LottieHandle>(null)
+  const lottieRef = useRef<LottieHandle>(null)
 
   return (
     <>

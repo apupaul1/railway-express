@@ -1,13 +1,10 @@
 "use client"
 
-import * as React from "react"
+import { useState, type FormEvent } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 
 import { GoogleButton } from "@/components/auth/google-button"
-import {
-  authInputClassName,
-  authSubmitClassName,
-} from "@/components/auth/form-styles"
 import { PasswordInput } from "@/components/auth/password-input"
 import { Button } from "@/components/ui/button"
 import {
@@ -19,17 +16,18 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { validateSignIn } from "@/lib/auth-validation"
-import { cn } from "@/lib/utils"
 import type { SignInField } from "@/types/auth"
+import { toast } from "sonner"
+import { authClient } from "@/lib/auth-client"
 
 export function SignInForm() {
-  const [values, setValues] = React.useState({ email: "", password: "" })
-  const [touched, setTouched] = React.useState<
-    Partial<Record<SignInField, boolean>>
-  >({})
-  const [submitted, setSubmitted] = React.useState(false)
-  const [validated, setValidated] = React.useState(false)
-  const formRef = React.useRef<HTMLFormElement>(null)
+  const router = useRouter()
+  const [values, setValues] = useState({ email: "", password: "" })
+  const [touched, setTouched] = useState<Partial<Record<SignInField, boolean>>>(
+    {}
+  )
+  const [submitted, setSubmitted] = useState(false)
+  const [pending, setPending] = useState(false)
 
   const errors = validateSignIn(values)
   const emailError = submitted || touched.email ? errors.email : undefined
@@ -38,48 +36,59 @@ export function SignInForm() {
 
   function updateValue(field: SignInField, value: string) {
     setValues((current) => ({ ...current, [field]: value }))
-    setValidated(false)
   }
 
   function markTouched(field: SignInField) {
     setTouched((current) => ({ ...current, [field]: true }))
   }
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setSubmitted(true)
 
     if (Object.keys(errors).length > 0) {
-      setValidated(false)
+      const form = event.currentTarget
       requestAnimationFrame(() => {
-        formRef.current
-          ?.querySelector<HTMLInputElement>('[aria-invalid="true"]')
-          ?.focus()
+        form.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus()
       })
       return
     }
 
-    setValidated(true)
+    if (pending) {
+      return
+    }
+
+    setPending(true)
+    const { error } = await authClient.signIn.email({
+      email: values.email.trim(),
+      password: values.password,
+    })
+    setPending(false)
+
+    if (error) {
+      // Generic on purpose: never reveal whether the email exists.
+      toast.error(
+        error.status === 429
+          ? "Too many attempts. Please wait a moment and try again."
+          : "Email or password is incorrect."
+      )
+      return
+    }
+
+    toast.success("Signed in successfully. Welcome back!")
+    router.refresh()
+    router.push("/")
   }
 
   return (
     <div>
-      <h1 className="text-4xl leading-none font-medium tracking-tight text-ink-900">
+      <h1 className="text-2xl leading-none font-medium tracking-tight text-ink-900">
         Sign in
       </h1>
-      <p className="mt-3 text-base leading-7 text-ink-600">
+      <p className="mt-3 text-sm leading-7 text-ink-600">
         Welcome back. Your bookings, PNRs and seat details are right where you
         left them.
       </p>
-
-      {validated ? (
-        <p
-          className="mt-6 rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-sm leading-5 text-brand-900"
-          role="status"
-        >
-          Validated. Sign-in isn&apos;t wired up yet — this is a UI preview.
-        </p>
-      ) : null}
 
       <div className="mt-8">
         <GoogleButton />
@@ -87,7 +96,7 @@ export function SignInForm() {
 
       <FieldSeparator className="my-6">or</FieldSeparator>
 
-      <form noValidate onSubmit={handleSubmit} ref={formRef}>
+      <form noValidate onSubmit={handleSubmit}>
         <FieldGroup>
           <Field data-invalid={emailError ? "true" : undefined}>
             <FieldLabel htmlFor="sign-in-email">Email</FieldLabel>
@@ -96,7 +105,6 @@ export function SignInForm() {
               aria-invalid={emailError ? true : undefined}
               autoCapitalize="none"
               autoComplete="email"
-              className={authInputClassName}
               id="sign-in-email"
               inputMode="email"
               name="email"
@@ -129,8 +137,8 @@ export function SignInForm() {
           </Field>
         </FieldGroup>
 
-        <Button className={cn(authSubmitClassName, "mt-6")} type="submit">
-          Sign in
+        <Button className="mt-6 w-full py-5" disabled={pending} type="submit">
+          {pending ? "Signing in…" : "Sign in"}
         </Button>
       </form>
 

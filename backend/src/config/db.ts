@@ -1,7 +1,7 @@
 import { MongoClient } from "mongodb";
 import config from "./index.ts";
 
-const client = new MongoClient(config.DB_URI as string);
+export const client = new MongoClient(config.DB_URI as string);
 
 export async function connectToMongoDB() {
   try {

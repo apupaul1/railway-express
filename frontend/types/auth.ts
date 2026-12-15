@@ -1,4 +1,9 @@
-export type AuthField = "name" | "email" | "password" | "confirmPassword"
+export type AuthField =
+  | "name"
+  | "email"
+  | "password"
+  | "confirmPassword"
+  | "image"
 
 export type SignInField = Extract<AuthField, "email" | "password">
 
@@ -14,4 +19,5 @@ export type SignUpValues = {
   email: string
   password: string
   confirmPassword: string
+  image: string
 }

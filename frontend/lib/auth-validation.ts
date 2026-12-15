@@ -76,6 +76,29 @@ export function validateConfirmPassword(
   }
 }
 
+export function validateImageUrl(value: string): string | undefined {
+  const url = value.trim()
+
+  if (!url) {
+    return undefined
+  }
+
+  if (url.length > 2048) {
+    return "Image URL must be 2048 characters or fewer."
+  }
+
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return "Enter a valid image URL."
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return "Image URL must start with http:// or https://."
+  }
+}
+
 export function validateSignIn(values: SignInValues): AuthFieldErrors {
   const errors: AuthFieldErrors = {}
 
@@ -96,6 +119,7 @@ export function validateSignUp(values: SignUpValues): AuthFieldErrors {
     "confirmPassword",
     validateConfirmPassword(values.password, values.confirmPassword)
   )
+  addError(errors, "image", validateImageUrl(values.image))
 
   return errors
 }

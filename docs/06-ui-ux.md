@@ -899,6 +899,8 @@ with the seat-label bulk field and a live count.
   be rejected.
 - Disable double submission by putting the form in a pending state; for booking and payment,
   reuse the same idempotency key on retry.
+- Form-level outcomes (auth success, server errors such as BetterAuth failures) are announced
+  with a toast (shadcn/Sonner); field errors stay inline under their fields.
 
 ### 9.2 Search form
 
@@ -922,11 +924,14 @@ a result is an error, not a silent code.
 | Password (sign-up) | Required; 8–128 characters (ADR-0017); show/hide toggle; strength hint, not a score       |
 | Confirm password   | Required; must match; client-only check                                                    |
 | Name               | Optional; ≤100 characters                                                                  |
+| Profile image      | Optional; http(s) URL ≤2048 chars; live avatar preview with initials fallback (sign-up)     |
 | Google             | Button starts the BetterAuth social flow; no password fields shown                         |
 
 - Sign-in errors are generic: "Email or password is incorrect." Sign-up with an existing account
   for the same method must not reveal that it exists (FR-017/ADR-0017); use the same neutral
   surface.
+- Sign-out from the navbar (desktop and mobile menu) confirms with a success toast and returns
+  to `/`; a failed sign-out shows an error toast and keeps the session UI unchanged.
 - Rate limits show a countdown and preserve the email, never the password.
 - Legal/terms copy is not invented; it appears only after Q18 provides it.
 - `returnTo` must be a relative internal path. External or protocol-relative URLs are discarded.
